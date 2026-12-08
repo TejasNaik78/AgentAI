@@ -8,6 +8,11 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}
     driver-class-name: org.postgresql.Driver
 
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+
   jpa:
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:update}
@@ -35,9 +40,9 @@ app:
   generation:
     deterministic-scaffolds: ${APP_GENERATION_DETERMINISTIC_SCAFFOLDS:false}
     default:
-      # Keep local generation as the normal default. The opt-in launcher sets this to
-      # openai-compatible for every capability in a single Gemini run.
-      provider: ${APP_GENERATION_DEFAULT_PROVIDER:ollama}
+      # Gemini is the workflow default. Local Ollama is available only when
+      # explicitly selected in the environment; a failed Gemini call never falls back.
+      provider: ${APP_GENERATION_DEFAULT_PROVIDER:openai-compatible}
     # Optional app.generation.default and app.generation.capabilities.<capability> keys:
     # provider, model, context, max-output, temperature, timeout (for example 45s).
     # Capabilities: requirements, architecture, route-inventory, endpoint-metadata,
@@ -49,6 +54,7 @@ app:
       gemini-free-tier: ${SOLARAITH_GEMINI_FREE_TIER:false}
       gemini-daily-limit: ${SOLARAITH_GEMINI_DAILY_LIMIT:}
       gemini-daily-remaining: ${SOLARAITH_GEMINI_DAILY_REMAINING:}
+      request-delay-seconds: ${SOLARAITH_GEMINI_REQUEST_DELAY_SECONDS:10}
       enabled: ${SOLARAITH_REMOTE_ENABLED:false}
       allowed-workflows: ${SOLARAITH_REMOTE_ALLOWED_WORKFLOWS:}
       endpoint: ${SOLARAITH_REMOTE_ENDPOINT:https://generativelanguage.googleapis.com/v1beta/openai/chat/completions}

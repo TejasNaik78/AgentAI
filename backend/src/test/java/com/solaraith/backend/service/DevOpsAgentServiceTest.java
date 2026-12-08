@@ -76,12 +76,12 @@ class DevOpsAgentServiceTest {
     @Test
     void validInputUsesAllEvidenceRequestsSectionsAndPersistsInfo() {
         stubAllOutputs();
-        when(aiService.generate(any())).thenReturn("A DevOps strategy");
+        when(aiService.generate(any(), eq(GenerationCapability.DEVOPS))).thenReturn("A DevOps strategy");
 
         assertEquals("A DevOps strategy", service().execute(devOpsTask));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(aiService).generate(prompt.capture());
+        verify(aiService).generate(prompt.capture(), eq(GenerationCapability.DEVOPS));
         String value = prompt.getValue();
         assertTrue(value.contains(
                 "Users manage software projects and run AI workflows."
@@ -115,7 +115,7 @@ class DevOpsAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(devOpsTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.DEVOPS));
     }
 
     @Test
@@ -132,7 +132,7 @@ class DevOpsAgentServiceTest {
                     IllegalArgumentException.class,
                     () -> service().execute(devOpsTask)
             );
-            verify(aiService, never()).generate(any());
+            verify(aiService, never()).generate(any(), eq(GenerationCapability.DEVOPS));
             org.mockito.Mockito.clearInvocations(
                     aiService, agentLogRepository, workflowTaskRepository
             );
@@ -154,7 +154,7 @@ class DevOpsAgentServiceTest {
                     IllegalArgumentException.class,
                     () -> service().execute(devOpsTask)
             );
-            verify(aiService, never()).generate(any());
+            verify(aiService, never()).generate(any(), eq(GenerationCapability.DEVOPS));
             if (index < PREREQUISITES.length - 1) {
                 stubOutput(index);
             }
@@ -167,7 +167,7 @@ class DevOpsAgentServiceTest {
     @Test
     void blankAiOutputIsRejectedAndLogged() {
         stubAllOutputs();
-        when(aiService.generate(any())).thenReturn(" ");
+        when(aiService.generate(any(), eq(GenerationCapability.DEVOPS))).thenReturn(" ");
 
         assertThrows(
                 IllegalStateException.class,
@@ -180,7 +180,7 @@ class DevOpsAgentServiceTest {
     void aiFailureIsLoggedAndPropagated() {
         stubAllOutputs();
         RuntimeException failure = new RuntimeException("provider unavailable");
-        when(aiService.generate(any())).thenThrow(failure);
+        when(aiService.generate(any(), eq(GenerationCapability.DEVOPS))).thenThrow(failure);
 
         assertEquals(
                 failure,
@@ -200,7 +200,7 @@ class DevOpsAgentServiceTest {
                 IllegalStateException.class,
                 () -> service().execute(devOpsTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.DEVOPS));
     }
 
     private void stubAllOutputs() {

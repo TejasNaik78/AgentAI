@@ -83,7 +83,7 @@ public class DevOpsAgentService {
                     outputs[4],
                     outputs[5],
                     outputs[6]
-            ));
+            ), GenerationCapability.DEVOPS);
             if (output == null || output.isBlank()) {
                 throw new IllegalStateException(
                         "AI provider returned blank DevOps output"

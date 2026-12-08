@@ -60,6 +60,11 @@ const agents = [
     icon: Server,
   },
   {
+    name: "Frontend Agent",
+    description: "Build the project-specific web interface",
+    icon: Code2,
+  },
+  {
     name: "Backend Agent",
     description: "Generate APIs and business logic",
     icon: Code2,
@@ -75,12 +80,12 @@ const agents = [
     icon: TestTube2,
   },
   {
-    name: "Security Agent",
-    description: "Analyze and harden application security",
+    name: "Code Review Agent",
+    description: "Inspect saved source and report concrete findings",
     icon: ShieldCheck,
   },
   {
-    name: "Deployment Agent",
+    name: "DevOps Agent",
     description: "Prepare production deployment",
     icon: Rocket,
   },
@@ -127,6 +132,7 @@ export default function NewProject() {
 
   const [projectName, setProjectName] = useState("");
   const [description, setDescription] = useState("");
+  const [additionalInstructions, setAdditionalInstructions] = useState("");
   const [projectType, setProjectType] = useState(projectTypes[0]);
   const [frontend, setFrontend] = useState(frontendOptions[0]);
   const [backend, setBackend] = useState(backendOptions[0]);
@@ -151,7 +157,11 @@ export default function NewProject() {
 
     try {
       const name = projectName.trim();
-      const requirements = description.trim();
+      const requirements = [
+        description.trim(),
+        additionalInstructions.trim() && `Additional instructions:\n${additionalInstructions.trim()}`,
+        `Selected project type: ${projectType}. Preferred frontend: ${frontend}. Preferred backend: ${backend}. Preferred database: ${database}.`,
+      ].filter(Boolean).join("\n\n");
       const retry = savedDraft?.name === name && savedDraft.description === requirements;
       const project = retry ? savedDraft : await createProject({ name, description: requirements });
 
@@ -271,6 +281,7 @@ export default function NewProject() {
                     Start with the core idea.
                   </p>
                 </div>
+
               </div>
 
               <div className="mt-6 space-y-5">
@@ -332,6 +343,22 @@ export default function NewProject() {
                   >
                     Try an example →
                   </button>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-xs font-medium text-[var(--foreground-secondary)]">
+                    Additional Instructions <span className="text-[var(--muted-foreground)]">(optional)</span>
+                  </label>
+                  <textarea
+                    value={additionalInstructions}
+                    onChange={(e) => {
+                      setAdditionalInstructions(e.target.value);
+                      setError("");
+                    }}
+                    rows={3}
+                    placeholder="Constraints, preferred behavior, or details Gemini should follow..."
+                    className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm leading-6 text-[var(--foreground)] outline-none placeholder:text-[var(--subtle-foreground)] transition-all focus:border-indigo-400/40 focus:ring-2 focus:ring-indigo-500/10"
+                  />
                 </div>
 
                 {/* Project Type */}

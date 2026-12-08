@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -55,7 +56,7 @@ class RequirementAgentServiceTest {
 
     @Test
     void executeCallsAiServiceAndPersistsGeneratedOutput() {
-        when(aiService.generate(any())).thenReturn(
+        when(aiService.generate(any(), eq(GenerationCapability.REQUIREMENTS))).thenReturn(
                 "1. Functional Requirements\n- Discover internships"
         );
 
@@ -66,7 +67,8 @@ class RequirementAgentServiceTest {
                 output
         );
         verify(aiService).generate(argThat(prompt ->
-                prompt.contains(project.getDescription())
+                prompt.contains(project.getName())
+                        && prompt.contains(project.getDescription())
                         && prompt.contains("1. Functional Requirements")
                         && prompt.contains("2. Non-Functional Requirements")
                         && prompt.contains("3. Actors / Users")
@@ -77,7 +79,7 @@ class RequirementAgentServiceTest {
                         && prompt.contains(
                                 "8. Ambiguities / Missing Information"
                         )
-        ));
+        ), eq(GenerationCapability.REQUIREMENTS));
         ArgumentCaptor<AgentLog> logCaptor = ArgumentCaptor.forClass(
                 AgentLog.class
         );
@@ -98,14 +100,14 @@ class RequirementAgentServiceTest {
                 () -> service().execute(task)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.REQUIREMENTS));
         verify(agentLogRepository, never()).save(any());
     }
 
     @Test
     void executeLogsAndPropagatesAiServiceFailure() {
         RuntimeException failure = new RuntimeException("provider unavailable");
-        when(aiService.generate(any())).thenThrow(failure);
+        when(aiService.generate(any(), eq(GenerationCapability.REQUIREMENTS))).thenThrow(failure);
 
         assertEquals(
                 failure,
@@ -120,12 +122,13 @@ class RequirementAgentServiceTest {
         );
         verify(agentLogRepository).save(logCaptor.capture());
         assertEquals("ERROR", logCaptor.getValue().getLevel().name());
+        assertEquals("REQUIREMENTS_AGENT", logCaptor.getValue().getFailureCategory());
         assertEquals(TaskStatus.RUNNING, task.getStatus());
     }
 
     @Test
     void executeRejectsBlankGeneratedOutputAndLogsFailure() {
-        when(aiService.generate(any())).thenReturn(" \n ");
+        when(aiService.generate(any(), eq(GenerationCapability.REQUIREMENTS))).thenReturn(" \n ");
 
         assertThrows(
                 IllegalStateException.class,
@@ -148,7 +151,7 @@ class RequirementAgentServiceTest {
                 () -> service().execute(task)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.REQUIREMENTS));
     }
 
     private RequirementAgentService service() {

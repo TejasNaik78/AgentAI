@@ -16,6 +16,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.solaraith.backend.entity.AiGenerationEvent;
+import com.solaraith.backend.entity.WorkflowTask;
+import com.solaraith.backend.repository.AiGenerationEventRepository;
 
 @Service
 public class AiService {
@@ -27,10 +30,15 @@ public class AiService {
     }
 
     public record ArtifactResult(String content, String modelName, Integer promptTokens, Integer completionTokens,
-            String finishReason, long durationMs, Inference inference) {
+            String finishReason, long durationMs, Inference inference, Integer httpStatus) {
         public ArtifactResult(String content, String modelName, Integer promptTokens, Integer completionTokens,
                 String finishReason, long durationMs) {
-            this(content, modelName, promptTokens, completionTokens, finishReason, durationMs, null);
+            this(content, modelName, promptTokens, completionTokens, finishReason, durationMs, null, null);
+        }
+
+        public ArtifactResult(String content, String modelName, Integer promptTokens, Integer completionTokens,
+                String finishReason, long durationMs, Inference inference) {
+            this(content, modelName, promptTokens, completionTokens, finishReason, durationMs, inference, null);
         }
     }
 
@@ -41,15 +49,22 @@ public class AiService {
     public static final class GenerationFailure extends IllegalStateException {
         private final String provider;
         private final String category;
+        private final Integer httpStatus;
 
         GenerationFailure(String provider, String category, String reason) {
+            this(provider, category, reason, null);
+        }
+
+        GenerationFailure(String provider, String category, String reason, Integer httpStatus) {
             super(provider + " [" + category + "]: " + reason);
             this.provider = provider;
             this.category = category;
+            this.httpStatus = httpStatus;
         }
 
         String provider() { return provider; }
         String category() { return category; }
+        Integer httpStatus() { return httpStatus; }
     }
 
     private static final Logger LOG = LoggerFactory.getLogger(AiService.class);
@@ -57,20 +72,34 @@ public class AiService {
     private final GenerationProvider remote;
     private final String modelName;
     private final Environment environment;
+    private final AiGenerationEventRepository generationEvents;
 
     @Autowired
     public AiService(ChatClient.Builder chatClientBuilder,
             @Value("${spring.ai.ollama.chat.options.model:llama3.2}") String modelName, Environment environment,
-            RemoteGenerationLimits limits, com.fasterxml.jackson.databind.ObjectMapper mapper) {
+            RemoteGenerationLimits limits, com.fasterxml.jackson.databind.ObjectMapper mapper,
+            AiGenerationEventRepository generationEvents) {
         this(new OllamaGenerationProvider(chatClientBuilder),
-                new OpenAiCompatibleGenerationProvider(environment, limits, mapper), modelName, environment);
+                new OpenAiCompatibleGenerationProvider(environment, limits, mapper), modelName, environment,
+                generationEvents, true);
     }
 
     AiService(GenerationProvider ollama, GenerationProvider remote, String modelName, Environment environment) {
+        this(ollama, remote, modelName, environment, null, true);
+    }
+
+    AiService(GenerationProvider ollama, GenerationProvider remote, String modelName, Environment environment,
+            AiGenerationEventRepository generationEvents) {
+        this(ollama, remote, modelName, environment, generationEvents, true);
+    }
+
+    private AiService(GenerationProvider ollama, GenerationProvider remote, String modelName, Environment environment,
+            AiGenerationEventRepository generationEvents, boolean ignored) {
         this.ollama = ollama;
         this.remote = remote;
         this.modelName = modelName;
         this.environment = environment;
+        this.generationEvents = generationEvents;
     }
 
     AiService(ChatClient.Builder chatClientBuilder, String modelName, Environment environment) {
@@ -149,19 +178,71 @@ public class AiService {
         if (provider == null || !inference.provider().equals(provider.id())) {
             throw new GenerationFailure(inference.provider(), "DISABLED", "Selected generation provider is unavailable.");
         }
-        return bounded(inference, () -> {
-            long started = System.nanoTime();
-            var response = provider.generate(new GenerationProvider.Request(capability, path, prompt, schema, inference));
+        WorkflowTask task = GenerationTaskContext.current();
+        if (task != null && task.getWorkflowRun().isExternalAiConsent()
+                && !OpenAiCompatibleGenerationProvider.ID.equals(inference.provider())) {
+            throw new GenerationFailure(inference.provider(), "CONFIGURATION",
+                    "This workflow was approved for Gemini generation, but an agent is routed to a local provider.");
+        }
+        java.util.UUID requestId = java.util.UUID.randomUUID();
+        var startedAt = java.time.Instant.now();
+        long started = System.nanoTime();
+        AiGenerationEvent event = startEvent(requestId, task, capability, provider.id(), inference.model(), path);
+        LOG.info("Generation request started requestId={} agent={} provider={} model={} path={} startedAt={}",
+                requestId, capability, provider.id(), inference.model(), path, startedAt);
+        try {
+            ArtifactResult result = bounded(inference, () -> {
+                var response = provider.generate(new GenerationProvider.Request(capability, path, prompt, schema, inference));
+                long durationMs = (System.nanoTime() - started) / 1_000_000;
+                if ("length".equalsIgnoreCase(response.finishReason())) {
+                    throw new GenerationFailure(inference.provider(), "INCOMPLETE",
+                            "Model output ended at its token limit before the artifact was complete.", response.httpStatus());
+                }
+                String actualModel = safeModel(response.model()) ? response.model() : inference.model();
+                String finish = response.finishReason();
+                if (finish != null && !finish.matches("[a-zA-Z0-9_-]{1,32}")) finish = null;
+                Integer totalTokens = response.promptTokens() == null || response.completionTokens() == null
+                        ? null : Math.addExact(response.promptTokens(), response.completionTokens());
+                LOG.info("Generation request completed requestId={} agent={} provider={} model={} path={} startedAt={} completedAt={} durationMs={} httpStatus={} inputTokens={} outputTokens={} totalTokens={} finishReason={}",
+                        requestId, capability, provider.id(), actualModel, path, startedAt, java.time.Instant.now(),
+                        durationMs, response.httpStatus(), response.promptTokens(), response.completionTokens(),
+                        totalTokens, finish);
+                return new ArtifactResult(response.content(), actualModel, response.promptTokens(),
+                        response.completionTokens(), finish, durationMs, inference, response.httpStatus());
+            });
+            finishEvent(event, result.durationMs(), result.httpStatus(), result.promptTokens(), result.completionTokens(),
+                    AiGenerationEvent.Outcome.SUCCEEDED, null, null);
+            return result;
+        } catch (RuntimeException failure) {
             long durationMs = (System.nanoTime() - started) / 1_000_000;
-            String actualModel = safeModel(response.model()) ? response.model() : inference.model();
-            String finish = response.finishReason();
-            if (finish != null && !finish.matches("[a-zA-Z0-9_-]{1,32}")) finish = null;
-            LOG.info("Generation provider={} capability={} path={} model={} inference={} durationMs={} promptTokens={} completionTokens={} finishReason={}",
-                    provider.id(), capability, path, actualModel, inference, durationMs,
-                    response.promptTokens(), response.completionTokens(), finish);
-            return new ArtifactResult(response.content(), actualModel, response.promptTokens(),
-                    response.completionTokens(), finish, durationMs, inference);
-        });
+            Integer status = failure instanceof GenerationFailure generationFailure
+                    ? generationFailure.httpStatus() : null;
+            String category = failure instanceof GenerationFailure generationFailure
+                    ? generationFailure.category() : failure instanceof GenerationTimeout ? "TIMEOUT" : "GENERATION";
+            String reason = WorkflowArtifactCheckpoint.sanitizeReason(failure.getMessage());
+            finishEvent(event, durationMs, status, null, null, AiGenerationEvent.Outcome.FAILED, category, reason);
+            LOG.warn("Generation request failed requestId={} agent={} provider={} model={} path={} startedAt={} completedAt={} durationMs={} httpStatus={} category={} reason={}",
+                    requestId, capability, provider.id(), inference.model(), path, startedAt,
+                    java.time.Instant.now(), durationMs, status, category, reason);
+            throw failure;
+        }
+    }
+
+    private AiGenerationEvent startEvent(java.util.UUID id, WorkflowTask task, GenerationCapability capability,
+            String provider, String model, String path) {
+        if (generationEvents == null || task == null) return null;
+        AiGenerationEvent event = new AiGenerationEvent(id, task.getWorkflowRun().getId(), task.getId(),
+                capability.name(), provider, model, path);
+        return generationEvents.save(event);
+    }
+
+    private void finishEvent(AiGenerationEvent event, long durationMs, Integer httpStatus,
+            Integer inputTokens, Integer outputTokens, AiGenerationEvent.Outcome outcome,
+            String errorCategory, String errorDetails) {
+        if (event == null) return;
+        event.complete(java.time.LocalDateTime.now(), durationMs, httpStatus, inputTokens, outputTokens,
+                outcome, errorCategory, errorDetails);
+        generationEvents.save(event);
     }
 
     private static boolean safeModel(String model) {
@@ -175,15 +256,16 @@ public class AiService {
     public String generate(String prompt, GenerationCapability capability) {
         for (int attempt = 1; ; attempt++) {
             try {
-                String content = generateResponse(prompt, null, "agent-report", capability, false).content();
+                ArtifactResult result = generateResponse(prompt, null, "agent-report", capability, false);
+                String content = result.content();
                 if (content == null) throw new IllegalStateException("AI provider returned no content");
                 return content;
             } catch (GenerationFailure failure) {
                 // Gemini can briefly return 503 while capacity is recovering. The
                 // remote limits layer applies its normal cooldown before dispatch.
-                if (!"TRANSIENT_HTTP_503".equals(failure.category()) || attempt >= 2) throw failure;
-                LOG.warn("Temporary remote 503 for capability {}; retrying once after the configured cooldown.",
-                        capability);
+                if (!"TRANSIENT_HTTP_503".equals(failure.category()) || attempt >= 3) throw failure;
+                LOG.warn("Temporary remote 503 for capability {}; retrying after exponential cooldown (attempt {}).",
+                        capability, attempt + 1);
             }
         }
     }

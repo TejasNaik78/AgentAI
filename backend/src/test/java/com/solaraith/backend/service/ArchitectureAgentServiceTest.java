@@ -76,7 +76,7 @@ class ArchitectureAgentServiceTest {
     @Test
     void executeCallsAiServiceWithRequirementOutputAndPersistsResult() {
         stubRequirementOutput();
-        when(aiService.generate(any())).thenReturn(
+        when(aiService.generate(any(), eq(GenerationCapability.ARCHITECTURE))).thenReturn(
                 "1. Architecture Overview\n- Modular platform"
         );
 
@@ -89,7 +89,7 @@ class ArchitectureAgentServiceTest {
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(
                 String.class
         );
-        verify(aiService).generate(promptCaptor.capture());
+        verify(aiService).generate(promptCaptor.capture(), eq(GenerationCapability.ARCHITECTURE));
         assertTrue(
                 promptCaptor.getValue().contains(
                         "1. Functional Requirements\n- Discover internships"
@@ -151,7 +151,7 @@ class ArchitectureAgentServiceTest {
                 () -> service().execute(architectureTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.ARCHITECTURE));
         verify(agentLogRepository, never()).save(any());
     }
 
@@ -175,7 +175,7 @@ class ArchitectureAgentServiceTest {
                 () -> service().execute(architectureTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.ARCHITECTURE));
         verify(agentLogRepository, never()).save(any());
     }
 
@@ -188,7 +188,7 @@ class ArchitectureAgentServiceTest {
                 () -> service().execute(architectureTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.ARCHITECTURE));
         verify(workflowTaskRepository, never())
                 .findByWorkflowRunIdAndStage(any(), any());
     }
@@ -202,7 +202,7 @@ class ArchitectureAgentServiceTest {
                 () -> service().execute(architectureTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.ARCHITECTURE));
     }
 
     @Test
@@ -214,14 +214,14 @@ class ArchitectureAgentServiceTest {
                 () -> service().execute(architectureTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.ARCHITECTURE));
     }
 
     @Test
     void executeLogsAndPropagatesAiServiceFailure() {
         stubRequirementOutput();
         RuntimeException failure = new RuntimeException("provider unavailable");
-        when(aiService.generate(any())).thenThrow(failure);
+        when(aiService.generate(any(), eq(GenerationCapability.ARCHITECTURE))).thenThrow(failure);
 
         assertEquals(
                 failure,
@@ -242,7 +242,7 @@ class ArchitectureAgentServiceTest {
     @Test
     void executeRejectsBlankGeneratedOutputAndLogsFailure() {
         stubRequirementOutput();
-        when(aiService.generate(any())).thenReturn(" \n ");
+        when(aiService.generate(any(), eq(GenerationCapability.ARCHITECTURE))).thenReturn(" \n ");
 
         assertThrows(
                 IllegalStateException.class,

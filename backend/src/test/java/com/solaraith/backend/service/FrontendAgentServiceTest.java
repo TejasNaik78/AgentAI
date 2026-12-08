@@ -70,14 +70,14 @@ class FrontendAgentServiceTest {
     @Test
     void validInputUsesBothSourcesRequestsAllSectionsAndPersistsInfo() {
         stubArchitectureOutput();
-        when(aiService.generate(any())).thenReturn("A frontend plan");
+        when(aiService.generate(any(), eq(GenerationCapability.FRONTEND))).thenReturn("A frontend plan");
 
         assertEquals("A frontend plan", service().execute(frontendTask));
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(
                 String.class
         );
-        verify(aiService).generate(promptCaptor.capture());
+        verify(aiService).generate(promptCaptor.capture(), eq(GenerationCapability.FRONTEND));
         String prompt = promptCaptor.getValue();
         assertTrue(prompt.contains(
                 "Students discover internships and track applications."
@@ -114,7 +114,7 @@ class FrontendAgentServiceTest {
     @Test
     void blankAiOutputIsRejectedAndLoggedAsError() {
         stubArchitectureOutput();
-        when(aiService.generate(any())).thenReturn("  ");
+        when(aiService.generate(any(), eq(GenerationCapability.FRONTEND))).thenReturn("  ");
 
         assertThrows(
                 IllegalStateException.class,
@@ -128,7 +128,7 @@ class FrontendAgentServiceTest {
     void aiFailureIsLoggedAndPropagated() {
         stubArchitectureOutput();
         RuntimeException failure = new RuntimeException("provider unavailable");
-        when(aiService.generate(any())).thenThrow(failure);
+        when(aiService.generate(any(), eq(GenerationCapability.FRONTEND))).thenThrow(failure);
 
         assertEquals(
                 failure,
@@ -150,7 +150,7 @@ class FrontendAgentServiceTest {
                 () -> service().execute(frontendTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.FRONTEND));
     }
 
     @Test
@@ -165,7 +165,7 @@ class FrontendAgentServiceTest {
                 () -> service().execute(frontendTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.FRONTEND));
         verifyErrorLog();
     }
 
@@ -189,7 +189,7 @@ class FrontendAgentServiceTest {
                 () -> service().execute(frontendTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.FRONTEND));
         verifyErrorLog();
     }
 
@@ -202,7 +202,7 @@ class FrontendAgentServiceTest {
                 () -> service().execute(frontendTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.FRONTEND));
     }
 
     @Test
@@ -214,7 +214,7 @@ class FrontendAgentServiceTest {
                 () -> service().execute(frontendTask)
         );
 
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.FRONTEND));
     }
 
     private void stubArchitectureOutput() {

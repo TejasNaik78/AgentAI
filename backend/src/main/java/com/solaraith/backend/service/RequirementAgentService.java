@@ -43,7 +43,7 @@ public class RequirementAgentService {
         }
 
         try {
-            String output = aiService.generate(buildPrompt(description));
+            String output = aiService.generate(buildPrompt(project.getName(), description), GenerationCapability.REQUIREMENTS);
             if (output.isBlank()) {
                 throw new IllegalStateException(
                         "AI provider returned blank requirement output"
@@ -57,15 +57,25 @@ public class RequirementAgentService {
             ));
             return output;
         } catch (RuntimeException exception) {
-            agentLogRepository.save(new AgentLog(
+            AgentLog failureLog = new AgentLog(
                     null,
                     task,
                     LogLevel.ERROR,
-                    "Requirement analysis failed: "
-                            + exception.getMessage()
-            ));
+                    "Requirement analysis failed: " + safeFailureMessage(exception)
+            );
+            failureLog.setFailureCategory(exception instanceof AiService.GenerationFailure failure
+                    ? failure.category() : "REQUIREMENTS_AGENT");
+            agentLogRepository.save(failureLog);
             throw exception;
         }
+    }
+
+    private String safeFailureMessage(RuntimeException exception) {
+        if (exception instanceof AiService.GenerationFailure failure) {
+            return failure.getMessage();
+        }
+        String message = exception.getMessage();
+        return message == null || message.isBlank() ? "The generation request failed." : message;
     }
 
     private void validateTask(WorkflowTask task) {
@@ -90,17 +100,13 @@ public class RequirementAgentService {
         }
     }
 
-    private String buildPrompt(String description) {
+    private String buildPrompt(String projectName, String description) {
         return """
-                Analyze the following project requirements and produce a
-                structured requirements analysis. Derive every item only from
-                the supplied description. Do not invent project-specific facts.
-                Keep the result concise (maximum 350 words). Include only the
-                core features the user explicitly requested; do not expand scope.
-                Put unclear or missing information under Assumptions or
-                Ambiguities / Missing Information.
+                Analyze this named project and summarize only requirements explicitly present in its description.
+                Keep the answer concise, under 300 words. Do not invent features or repeat input.
+                Return plain text using the exact section headings below; no JSON or code fences.
 
-                Use exactly these sections:
+                Sections:
                 1. Functional Requirements
                 2. Non-Functional Requirements
                 3. Actors / Users
@@ -111,8 +117,10 @@ public class RequirementAgentService {
                 8. Ambiguities / Missing Information
                 9. Feature Specifications
 
-                Supplied project description:
+                Project name: %s
+
+                Supplied project description and user instructions:
                 %s
-                """.formatted(description);
+                """.formatted(projectName, description);
     }
 }

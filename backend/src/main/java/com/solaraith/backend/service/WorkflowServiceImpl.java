@@ -151,6 +151,13 @@ public class WorkflowServiceImpl implements WorkflowService {
             UUID workflowId,
             UserPrincipal userPrincipal
     ) {
+        return startWorkflow(projectId, workflowId, userPrincipal, false);
+    }
+
+    @Override
+    @Transactional
+    public WorkflowStartResponse startWorkflow(UUID projectId, UUID workflowId, UserPrincipal userPrincipal,
+            boolean externalAiConsent) {
         Project project = getOwnedProject(projectId, userPrincipal);
         WorkflowRun workflowRun = getLockedWorkflowForProject(project, workflowId);
 
@@ -178,12 +185,19 @@ public class WorkflowServiceImpl implements WorkflowService {
             );
         }
 
-        return queue(workflowRun, firstTask, userPrincipal);
+        return queue(workflowRun, firstTask, userPrincipal, externalAiConsent);
     }
 
     @Override
     @Transactional
     public WorkflowStartResponse retryWorkflow(UUID projectId, UUID workflowId, UserPrincipal userPrincipal) {
+        return retryWorkflow(projectId, workflowId, userPrincipal, false);
+    }
+
+    @Override
+    @Transactional
+    public WorkflowStartResponse retryWorkflow(UUID projectId, UUID workflowId, UserPrincipal userPrincipal,
+            boolean externalAiConsent) {
         Project project = getOwnedProject(projectId, userPrincipal);
         WorkflowRun run = getLockedWorkflowForProject(project, workflowId);
         if (run.getStatus() != WorkflowStatus.FAILED) {
@@ -210,13 +224,15 @@ public class WorkflowServiceImpl implements WorkflowService {
             resumeTask.setStatus(TaskStatus.WAITING);
             workflowTaskRepository.save(resumeTask);
         }
-        return queue(run, resumeTask, userPrincipal);
+        return queue(run, resumeTask, userPrincipal, externalAiConsent);
     }
 
-    private WorkflowStartResponse queue(WorkflowRun workflowRun, WorkflowTask firstTask, UserPrincipal userPrincipal) {
+    private WorkflowStartResponse queue(WorkflowRun workflowRun, WorkflowTask firstTask, UserPrincipal userPrincipal,
+            boolean externalAiConsent) {
         UUID projectId = workflowRun.getProject().getId();
         UUID workflowId = workflowRun.getId();
         workflowRun.setStatus(WorkflowStatus.RUNNING);
+        workflowRun.setExternalAiConsent(workflowRun.isExternalAiConsent() || externalAiConsent);
         firstTask.setStatus(TaskStatus.RUNNING);
 
         WorkflowRun savedWorkflow = workflowRunRepository.save(workflowRun);
@@ -225,7 +241,8 @@ public class WorkflowServiceImpl implements WorkflowService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                workflowExecutionService.executeWorkflow(projectId, workflowId, userPrincipal);
+                workflowExecutionService.executeWorkflow(projectId, workflowId, userPrincipal,
+                        workflowRun.isExternalAiConsent());
             }
         });
 

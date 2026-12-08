@@ -72,7 +72,7 @@ class DatabaseAgentServiceTest {
     @Test
     void validInputUsesAllContextRequestsConcisePlanAndPersistsInfo() {
         stubPrerequisites();
-        when(aiService.generate(any())).thenReturn("A database design plan");
+        when(aiService.generate(any(), eq(GenerationCapability.DATABASE))).thenReturn("A database design plan");
 
         assertEquals(
                 "A database design plan",
@@ -80,7 +80,7 @@ class DatabaseAgentServiceTest {
         );
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(aiService).generate(prompt.capture());
+        verify(aiService).generate(prompt.capture(), eq(GenerationCapability.DATABASE));
         String value = prompt.getValue();
         String normalizedPrompt = value.replaceAll("\\s+", " ");
         assertTrue(value.contains(
@@ -110,7 +110,7 @@ class DatabaseAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(databaseTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.DATABASE));
     }
 
     @Test
@@ -123,7 +123,7 @@ class DatabaseAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(databaseTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.DATABASE));
         verifyErrorLog();
     }
 
@@ -139,7 +139,7 @@ class DatabaseAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(databaseTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.DATABASE));
         verifyErrorLog();
     }
 
@@ -154,7 +154,7 @@ class DatabaseAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(databaseTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.DATABASE));
         verifyErrorLog();
     }
 
@@ -171,14 +171,14 @@ class DatabaseAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(databaseTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.DATABASE));
         verifyErrorLog();
     }
 
     @Test
     void blankAiOutputIsRejectedAndLogged() {
         stubPrerequisites();
-        when(aiService.generate(any())).thenReturn(" ");
+        when(aiService.generate(any(), eq(GenerationCapability.DATABASE))).thenReturn(" ");
 
         assertThrows(
                 IllegalStateException.class,
@@ -191,7 +191,7 @@ class DatabaseAgentServiceTest {
     void aiFailureIsLoggedAndPropagated() {
         stubPrerequisites();
         RuntimeException failure = new RuntimeException("provider unavailable");
-        when(aiService.generate(any())).thenThrow(failure);
+        when(aiService.generate(any(), eq(GenerationCapability.DATABASE))).thenThrow(failure);
 
         assertEquals(
                 failure,
@@ -211,7 +211,7 @@ class DatabaseAgentServiceTest {
                 IllegalStateException.class,
                 () -> service().execute(databaseTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.DATABASE));
     }
 
     private void stubPrerequisites() {

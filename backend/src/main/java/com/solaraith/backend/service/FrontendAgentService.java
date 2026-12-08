@@ -54,8 +54,7 @@ public class FrontendAgentService {
         try {
             String architecture = findArchitectureOutput(task);
             String output = aiService.generate(
-                    buildPrompt(description, architecture)
-            );
+                    buildPrompt(description, architecture), GenerationCapability.FRONTEND);
             if (output == null || output.isBlank()) {
                 throw new IllegalStateException(
                         "AI provider returned blank frontend output"

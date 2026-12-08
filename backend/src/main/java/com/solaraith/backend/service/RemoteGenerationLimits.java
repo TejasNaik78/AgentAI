@@ -19,8 +19,9 @@ class RemoteGenerationLimits {
     private final InheritableThreadLocal<Execution> current = new InheritableThreadLocal<>();
     private final Map<Scope, Usage> reservations = new HashMap<>();
     // Keep below the free-tier RPM ceiling with comfortable headroom.
-    private static final long GEMINI_PACING_NANOS = TimeUnit.SECONDS.toNanos(10);
-    private static final long UNAVAILABLE_BACKOFF_NANOS = TimeUnit.SECONDS.toNanos(10);
+    private static final long MIN_GEMINI_PACING_NANOS = TimeUnit.SECONDS.toNanos(10);
+    private static final long BASE_UNAVAILABLE_BACKOFF_NANOS = TimeUnit.SECONDS.toNanos(10);
+    private static final long MAX_UNAVAILABLE_BACKOFF_NANOS = TimeUnit.MINUTES.toNanos(2);
     private final Environment environment;
     private final LongSupplier nowNanos;
     private final Sleeper sleeper;
@@ -44,9 +45,9 @@ class RemoteGenerationLimits {
         this.sleeper = sleeper;
     }
 
-    void withinWorkflow(UUID projectId, UUID workflowId, Runnable work) {
+    void withinWorkflow(UUID projectId, UUID workflowId, boolean externalAiConsent, Runnable work) {
         var previous = current.get();
-        var execution = new Execution(new Scope(projectId, workflowId));
+        var execution = new Execution(new Scope(projectId, workflowId), externalAiConsent);
         current.set(execution);
         try {
             work.run();
@@ -63,7 +64,8 @@ class RemoteGenerationLimits {
         }
         Execution execution = current.get();
         String allowed = environment.getProperty(ROOT + "allowed-workflows", "");
-        if (execution == null || !execution.active || java.util.Arrays.stream(allowed.split(",")).map(String::strip)
+        if (execution == null || !execution.active || !execution.externalAiConsent
+                || java.util.Arrays.stream(allowed.split(",")).map(String::strip)
                 .noneMatch(scope -> scope.equals("*") || scope.equals(execution.scope.permission()))) {
             throw rejection("CONSENT_REQUIRED", "External generation requires explicit approval for this project and workflow.");
         }
@@ -92,9 +94,15 @@ class RemoteGenerationLimits {
             if (context > 16_000 || output > 8_192) {
                 throw rejection("CONFIGURATION", "Gemini free-tier per-request token limit exceeded.");
             }
-            maxRequests = Math.min(maxRequests, remaining);
-            if (geminiStopped || geminiRequests >= maxRequests) {
-                throw rejection("BUDGET", "The configured Gemini request cap or confirmed free-tier allowance is exhausted.");
+            int configuredRequestCap = maxRequests;
+            maxRequests = Math.min(configuredRequestCap, remaining);
+            if (geminiStopped) {
+                throw rejection("QUOTA_OR_BILLING", "Gemini stopped the session after a quota or billing response.");
+            }
+            if (geminiRequests >= maxRequests) {
+                String limit = remaining <= configuredRequestCap
+                        ? "confirmed daily request allowance" : "configured backend session request cap";
+                throw rejection("BUDGET", "The " + limit + " is exhausted.");
             }
         }
         BigDecimal maxCost = decimal("max-estimated-cost-usd", !free);
@@ -110,17 +118,22 @@ class RemoteGenerationLimits {
         if (usage == null && reservations.size() >= MAX_TRACKED_WORKFLOWS) {
             throw rejection("BUDGET", "Remote workflow budget tracker is at capacity.");
         }
-        if (usage == null) usage = new Usage(0, 0, BigDecimal.ZERO, null, 0, 0);
+        if (usage == null) usage = new Usage(0, 0, BigDecimal.ZERO, null, 0, 0, 0);
         BigDecimal totalCost = usage.cost().add(cost);
-        if (usage.requests() >= maxRequests || reservedTokens > maxTokens - usage.tokens()
-                || totalCost.compareTo(maxCost) > 0) {
-            throw rejection("BUDGET", "Remote workflow request, token or estimated cost budget exhausted.");
+        if (usage.requests() >= maxRequests) {
+            throw rejection("BUDGET", "Remote workflow request-count budget exhausted.");
+        }
+        if (reservedTokens > maxTokens - usage.tokens()) {
+            throw rejection("BUDGET", "Remote workflow reserved-token budget exhausted.");
+        }
+        if (totalCost.compareTo(maxCost) > 0) {
+            throw rejection("BUDGET", "Remote workflow estimated-cost budget exhausted.");
         }
         long now = nowNanos.getAsLong();
         long wait = usage.unavailableSince() == null ? 0
-                : UNAVAILABLE_BACKOFF_NANOS - (now - usage.unavailableSince());
+                : usage.unavailableBackoffNanos() - (now - usage.unavailableSince());
         if (free && geminiRequests > 0) {
-            wait = Math.max(wait, GEMINI_PACING_NANOS - (now - lastGeminiDispatch));
+            wait = Math.max(wait, pacingNanos() - (now - lastGeminiDispatch));
         }
         if (wait > 0) {
             sleeper.sleep(wait);
@@ -131,14 +144,30 @@ class RemoteGenerationLimits {
             lastGeminiDispatch = nowNanos.getAsLong();
         }
         reservations.put(scope, new Usage(usage.requests() + 1, usage.tokens() + reservedTokens, totalCost, null,
-                usage.appRequests(), usage.styleRequests()));
+                usage.appRequests(), usage.styleRequests(), usage.serviceUnavailableAttempts()));
     }
 
     synchronized void deferAfterServiceUnavailable() {
         Scope scope = current.get().scope;
         var usage = reservations.get(scope);
+        int attempts = Math.min(usage.serviceUnavailableAttempts() + 1, 5);
+        long backoff = Math.min(BASE_UNAVAILABLE_BACKOFF_NANOS << (attempts - 1), MAX_UNAVAILABLE_BACKOFF_NANOS);
         reservations.put(scope, new Usage(usage.requests(), usage.tokens(), usage.cost(), nowNanos.getAsLong(),
-                usage.appRequests(), usage.styleRequests()));
+                usage.appRequests(), usage.styleRequests(), attempts, backoff));
+    }
+
+    synchronized void successfulResponse() {
+        Scope scope = current.get().scope;
+        var usage = reservations.get(scope);
+        if (usage != null && usage.serviceUnavailableAttempts() > 0) {
+            reservations.put(scope, new Usage(usage.requests(), usage.tokens(), usage.cost(), null,
+                    usage.appRequests(), usage.styleRequests(), 0));
+        }
+    }
+
+    private long pacingNanos() {
+        int configuredSeconds = environment.getProperty(ROOT + "request-delay-seconds", Integer.class, 10);
+        return Math.max(MIN_GEMINI_PACING_NANOS, TimeUnit.SECONDS.toNanos(configuredSeconds));
     }
 
     synchronized int geminiRequestCount() {
@@ -149,7 +178,7 @@ class RemoteGenerationLimits {
         Scope scope = current.get().scope;
         if (geminiFreeTier()) geminiStopped = true;
         if (reservations.containsKey(scope)) {
-            reservations.put(scope, new Usage(Integer.MAX_VALUE, Long.MAX_VALUE, BigDecimal.ZERO, null, 0, 0));
+            reservations.put(scope, new Usage(Integer.MAX_VALUE, Long.MAX_VALUE, BigDecimal.ZERO, null, 0, 0, 0));
         }
     }
 
@@ -183,10 +212,21 @@ class RemoteGenerationLimits {
 
     private static final class Execution {
         private final Scope scope;
+        private final boolean externalAiConsent;
         private volatile boolean active = true;
 
-        private Execution(Scope scope) { this.scope = scope; }
+        private Execution(Scope scope, boolean externalAiConsent) {
+            this.scope = scope;
+            this.externalAiConsent = externalAiConsent;
+        }
     }
 
-    private record Usage(int requests, long tokens, BigDecimal cost, Long unavailableSince, int appRequests, int styleRequests) {}
+    private record Usage(int requests, long tokens, BigDecimal cost, Long unavailableSince, int appRequests,
+                         int styleRequests, int serviceUnavailableAttempts, long unavailableBackoffNanos) {
+        private Usage(int requests, long tokens, BigDecimal cost, Long unavailableSince, int appRequests,
+                int styleRequests, int serviceUnavailableAttempts) {
+            this(requests, tokens, cost, unavailableSince, appRequests, styleRequests,
+                    serviceUnavailableAttempts, 0);
+        }
+    }
 }

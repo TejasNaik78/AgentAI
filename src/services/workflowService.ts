@@ -5,6 +5,7 @@ import type {
   WorkflowRun,
   WorkflowStatus,
   WorkflowTask,
+  AiGenerationActivity,
 } from "../types/workflow";
 
 const API_BASE_URL =
@@ -58,12 +59,13 @@ async function handleResponse<T>(
 export async function startWorkflow(
   projectId: string,
   workflowId: string,
+  externalAiConsent = false,
 ): Promise<{
   workflow: WorkflowRun;
   firstTask: WorkflowTask;
 }> {
   const response = await fetch(
-    `${API_BASE_URL}/projects/${projectId}/workflows/${workflowId}/start`,
+    `${API_BASE_URL}/projects/${projectId}/workflows/${workflowId}/start?externalAiConsent=${externalAiConsent}`,
     {
       method: "POST",
       headers: getHeaders(),
@@ -137,6 +139,14 @@ export async function getWorkflow(
   return handleResponse<WorkflowRun>(response);
 }
 
+export async function getAiGenerationActivity(projectId: string, workflowId: string, signal?: AbortSignal) {
+  const response = await fetch(
+    `${API_BASE_URL}/projects/${projectId}/workflows/${workflowId}/ai-activity`,
+    { headers: getHeaders(), signal },
+  );
+  return handleResponse<AiGenerationActivity[]>(response);
+}
+
 /**
  * Get all tasks belonging to a workflow.
  *
@@ -202,9 +212,9 @@ export async function updateWorkflowStatus(
 
   return handleResponse<WorkflowRun>(response);
 }
-export async function retryWorkflow(projectId: string, workflowId: string) {
+export async function retryWorkflow(projectId: string, workflowId: string, externalAiConsent = false) {
   const response = await fetch(
-    `${API_BASE_URL}/projects/${projectId}/workflows/${workflowId}/retry`,
+    `${API_BASE_URL}/projects/${projectId}/workflows/${workflowId}/retry?externalAiConsent=${externalAiConsent}`,
     { method: "POST", headers: getHeaders() },
   );
   return handleResponse<{ workflow: WorkflowRun; firstTask: WorkflowTask }>(response);

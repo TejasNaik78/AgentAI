@@ -76,12 +76,12 @@ class TestingAgentServiceTest {
     @Test
     void validInputUsesAllContextRequestsSectionsAndPersistsInfo() {
         stubAllOutputs();
-        when(aiService.generate(any())).thenReturn("A testing strategy");
+        when(aiService.generate(any(), eq(GenerationCapability.TESTING))).thenReturn("A testing strategy");
 
         assertEquals("A testing strategy", service().execute(testingTask));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(aiService).generate(prompt.capture());
+        verify(aiService).generate(prompt.capture(), eq(GenerationCapability.TESTING));
         String value = prompt.getValue();
         assertTrue(value.contains(
                 "Users manage software projects and run AI workflows."
@@ -129,7 +129,7 @@ class TestingAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(testingTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.TESTING));
     }
 
     @Test
@@ -151,7 +151,7 @@ class TestingAgentServiceTest {
                     IllegalArgumentException.class,
                     () -> service().execute(testingTask)
             );
-            verify(aiService, never()).generate(any());
+            verify(aiService, never()).generate(any(), eq(GenerationCapability.TESTING));
         }
     }
 
@@ -178,7 +178,7 @@ class TestingAgentServiceTest {
                     IllegalArgumentException.class,
                     () -> service().execute(testingTask)
             );
-            verify(aiService, never()).generate(any());
+            verify(aiService, never()).generate(any(), eq(GenerationCapability.TESTING));
             if (index < stages.length - 1) {
                 stubOutput(source, stage, output(stage));
             }
@@ -188,7 +188,7 @@ class TestingAgentServiceTest {
     @Test
     void blankAiOutputIsRejectedAndLogged() {
         stubAllOutputs();
-        when(aiService.generate(any())).thenReturn(" ");
+        when(aiService.generate(any(), eq(GenerationCapability.TESTING))).thenReturn(" ");
 
         assertThrows(
                 IllegalStateException.class,
@@ -201,7 +201,7 @@ class TestingAgentServiceTest {
     void aiFailureIsLoggedAndPropagated() {
         stubAllOutputs();
         RuntimeException failure = new RuntimeException("provider unavailable");
-        when(aiService.generate(any())).thenThrow(failure);
+        when(aiService.generate(any(), eq(GenerationCapability.TESTING))).thenThrow(failure);
 
         assertEquals(
                 failure,
@@ -221,7 +221,7 @@ class TestingAgentServiceTest {
                 IllegalStateException.class,
                 () -> service().execute(testingTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.TESTING));
     }
 
     private void stubAllOutputs() {

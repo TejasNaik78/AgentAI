@@ -11,6 +11,7 @@ public class WorkflowResponse {
     private UUID id;
     private UUID projectId;
     private WorkflowStatus status;
+    private boolean externalAiConsent;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -24,9 +25,15 @@ public class WorkflowResponse {
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {
+        this(id, projectId, status, false, createdAt, updatedAt);
+    }
+
+    public WorkflowResponse(UUID id, UUID projectId, WorkflowStatus status, boolean externalAiConsent,
+            LocalDateTime createdAt, LocalDateTime updatedAt) {
         this.id = id;
         this.projectId = projectId;
         this.status = status;
+        this.externalAiConsent = externalAiConsent;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -36,6 +43,7 @@ public class WorkflowResponse {
                 workflowRun.getId(),
                 workflowRun.getProject().getId(),
                 workflowRun.getStatus(),
+                workflowRun.isExternalAiConsent(),
                 workflowRun.getCreatedAt(),
                 workflowRun.getUpdatedAt()
         );
@@ -64,6 +72,10 @@ public class WorkflowResponse {
     public void setStatus(WorkflowStatus status) {
         this.status = status;
     }
+
+    public boolean isExternalAiConsent() { return externalAiConsent; }
+
+    public void setExternalAiConsent(boolean externalAiConsent) { this.externalAiConsent = externalAiConsent; }
 
     public LocalDateTime getCreatedAt() {
         return createdAt;

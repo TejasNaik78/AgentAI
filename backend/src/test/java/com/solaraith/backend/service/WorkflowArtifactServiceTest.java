@@ -17,6 +17,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.time.LocalDateTime;
@@ -181,6 +183,49 @@ class WorkflowArtifactServiceTest {
         verify(ai, times(2)).generateArtifact(anyString(), isNull(), eq(HTML_PATH));
         verify(checkpoints).save(id, TaskStage.FRONTEND, PACKAGE_PATH, PACKAGE);
         verify(checkpoints, never()).save(eq(id), eq(TaskStage.FRONTEND), eq(HTML_PATH), anyString());
+    }
+
+    @Test
+    void backendArtifactPromptFitsConfiguredContextAndOmitsRedundantAgentOutputs() throws Exception {
+        var frontendTask = task();
+        var workflow = frontendTask.getWorkflowRun();
+        var backendTask = new WorkflowTask(workflow, TaskStage.BACKEND);
+        String unrelatedFrontend = "UNNECESSARY_FRONTEND_OUTPUT ".repeat(500);
+        Map<String, String> existing = new LinkedHashMap<>();
+        existing.put(CONTRACT_PATH, CONTRACT);
+        existing.put("frontend/src/api.ts", unrelatedFrontend);
+
+        String selected = service.context("backend/src/main/java/generated/app/ApiController.java",
+                TaskStage.BACKEND, existing, CONTRACT);
+        assertTrue(selected.contains("getEvents"));
+        assertFalse(selected.contains("UNNECESSARY_FRONTEND_OUTPUT"));
+        assertTrue(selected.length() <= 4_000);
+
+        when(repository.findByWorkflowRunId(workflow.getId())).thenReturn(List.of(
+                new GeneratedFile(workflow.getProject(), CONTRACT_PATH, "md", CONTRACT, 1),
+                new GeneratedFile(workflow.getProject(), "frontend/src/api.ts", "ts", unrelatedFrontend, 1)));
+        workflow.getProject().setDescription("REQUIREMENT_INPUT ".repeat(1_000));
+        when(ai.generateArtifact(anyString(), isNull(), eq("backend/pom.xml")))
+                .thenThrow(new AiService.GenerationFailure("openai-compatible", "CONTEXT",
+                        "mocked stop after prompt capture"));
+
+        assertThrows(IllegalStateException.class, () -> service.generate(backendTask, "BACKEND_PLAN ".repeat(1_000)));
+
+        var prompt = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(ai, times(2)).generateArtifact(prompt.capture(), isNull(), eq("backend/pom.xml"));
+        for (String requestPrompt : prompt.getAllValues()) {
+            var body = new LinkedHashMap<String, Object>();
+            body.put("model", "gemini-3.5-flash-lite");
+            body.put("stream", false);
+            body.put("max_tokens", 6144);
+            body.put("messages", List.of(Map.of("role", "user", "content", requestPrompt)));
+            assertTrue(OpenAiCompatibleGenerationProvider.estimateTokens(mapper.writeValueAsBytes(body)) <= 8192);
+            assertFalse(requestPrompt.contains("UNNECESSARY_FRONTEND_OUTPUT"));
+            assertFalse(requestPrompt.contains("REQUIREMENT_INPUT ".repeat(400)));
+            assertFalse(requestPrompt.contains("BACKEND_PLAN ".repeat(400)));
+            assertFalse(requestPrompt.contains("Architecture proposal output"));
+            assertTrue(requestPrompt.contains("backend/src/main/java/generated/app/ApiController.java"));
+        }
     }
 
     @Test

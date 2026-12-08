@@ -1,6 +1,10 @@
 package com.solaraith.backend.service;
 
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 
 import java.util.UUID;
 
@@ -16,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class WorkflowExecutionServiceTest {
 
     @Mock private WorkflowStageExecutionService stageExecutionService;
+    private final RemoteGenerationLimits limits = mock(RemoteGenerationLimits.class);
 
     private final UUID projectId = UUID.randomUUID();
     private final UUID workflowId = UUID.randomUUID();
@@ -25,7 +30,7 @@ class WorkflowExecutionServiceTest {
     );
     @Test
     void executesAllStagesInOrder() {
-        service().executeWorkflow(projectId, workflowId, user);
+        service().executeWorkflow(projectId, workflowId, user, true);
 
         InOrder order = inOrder(
                 stageExecutionService
@@ -39,6 +44,10 @@ class WorkflowExecutionServiceTest {
     }
 
     private WorkflowExecutionService service() {
-        return new WorkflowExecutionService(stageExecutionService);
+        doAnswer(invocation -> {
+            ((Runnable) invocation.getArgument(3)).run();
+            return null;
+        }).when(limits).withinWorkflow(any(), any(), eq(true), any());
+        return new WorkflowExecutionService(stageExecutionService, limits);
     }
 }

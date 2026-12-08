@@ -102,7 +102,7 @@ class WorkflowServiceImplTest {
         assertEquals(TaskStatus.RUNNING.name(),
                 response.getFirstTask().getStatus());
         verify(workflowExecutionService).executeWorkflow(
-                projectId, workflowId, userPrincipal
+                projectId, workflowId, userPrincipal, false
         );
     }
 
@@ -244,7 +244,7 @@ class WorkflowServiceImplTest {
             org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
         }
         verify(workflowRunRepository, org.mockito.Mockito.times(2)).findByIdForUpdate(workflowId);
-        verify(workflowExecutionService).executeWorkflow(projectId, workflowId, userPrincipal);
+        verify(workflowExecutionService).executeWorkflow(projectId, workflowId, userPrincipal, false);
     }
 
     @Test

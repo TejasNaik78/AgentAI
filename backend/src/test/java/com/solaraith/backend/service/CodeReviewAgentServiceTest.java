@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.solaraith.backend.entity.AgentLog;
+import com.solaraith.backend.entity.GeneratedFile;
 import com.solaraith.backend.entity.LogLevel;
 import com.solaraith.backend.entity.Project;
 import com.solaraith.backend.entity.TaskStage;
@@ -22,6 +24,7 @@ import com.solaraith.backend.entity.User;
 import com.solaraith.backend.entity.WorkflowRun;
 import com.solaraith.backend.entity.WorkflowTask;
 import com.solaraith.backend.repository.AgentLogRepository;
+import com.solaraith.backend.repository.GeneratedFileRepository;
 import com.solaraith.backend.repository.WorkflowTaskRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +53,7 @@ class CodeReviewAgentServiceTest {
     @Mock private AiService aiService;
     @Mock private AgentLogRepository agentLogRepository;
     @Mock private WorkflowTaskRepository workflowTaskRepository;
+    @Mock private GeneratedFileRepository generatedFileRepository;
 
     private WorkflowRun workflowRun;
     private WorkflowTask reviewTask;
@@ -74,12 +78,12 @@ class CodeReviewAgentServiceTest {
     @Test
     void validInputUsesAllEvidenceRequestsSectionsAndPersistsInfo() {
         stubAllOutputs();
-        when(aiService.generate(any())).thenReturn("A review strategy");
+        when(aiService.generate(any(), eq(GenerationCapability.CODE_REVIEW))).thenReturn("A review strategy");
 
         assertEquals("A review strategy", service().execute(reviewTask));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(aiService).generate(prompt.capture());
+        verify(aiService).generate(prompt.capture(), eq(GenerationCapability.CODE_REVIEW));
         String value = prompt.getValue();
         assertTrue(value.contains(
                 "Users manage software projects and run AI workflows."
@@ -88,19 +92,56 @@ class CodeReviewAgentServiceTest {
             assertTrue(value.contains(stage.name().toLowerCase()
                     + " evidence"));
         }
-        for (int i = 1; i <= 22; i++) {
-            assertTrue(value.contains(i + "."));
-        }
-        assertTrue(value.contains("Do not claim"));
-        assertTrue(value.contains("source code was inspected"));
+        assertTrue(value.contains("actual saved source excerpts"));
+        assertTrue(value.contains("partial; do not claim to have reviewed files not shown"));
         assertTrue(value.contains("Do not modify source code"));
-        assertTrue(value.contains("confirmed"));
         assertTrue(value.contains("inconsistencies"));
 
         ArgumentCaptor<AgentLog> log = ArgumentCaptor.forClass(AgentLog.class);
         verify(agentLogRepository).save(log.capture());
         assertEquals(LogLevel.INFO, log.getValue().getLevel());
         assertEquals(reviewTask, log.getValue().getWorkflowTask());
+    }
+
+    @Test
+    void reviewsPersistedGeneratedSourceRatherThanOnlyAgentSummaries() {
+        stubAllOutputs();
+        GeneratedFile file = new GeneratedFile();
+        file.setPath("backend/src/main/java/generated/app/ApiController.java");
+        file.setContent("class ApiController { /* concrete saved source evidence */ }");
+        when(generatedFileRepository.findByWorkflowRunId(workflowRun.getId())).thenReturn(List.of(file));
+        when(aiService.generate(any(), eq(GenerationCapability.CODE_REVIEW))).thenReturn("Review findings");
+
+        service().execute(reviewTask);
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(aiService).generate(prompt.capture(), eq(GenerationCapability.CODE_REVIEW));
+        assertTrue(prompt.getValue().contains("backend/src/main/java/generated/app/ApiController.java"));
+        assertTrue(prompt.getValue().contains("concrete saved source evidence"));
+    }
+
+    @Test
+    void largePrerequisiteReportsAreBoundedBeforeSendingToAi() {
+        String large = "confirmed evidence ".repeat(2_000);
+        for (int i = 0; i < PREREQUISITES.length; i++) {
+            when(workflowTaskRepository.findByWorkflowRunIdAndStage(
+                    eq(workflowRun.getId()), eq(PREREQUISITES[i])
+            )).thenReturn(Optional.of(sourceTasks[i]));
+            when(agentLogRepository.findByWorkflowTaskIdOrderByTimestampAsc(
+                    sourceTasks[i].getId()
+            )).thenReturn(List.of(new AgentLog(
+                    null, sourceTasks[i], LogLevel.INFO, PREFIXES[i] + large
+            )));
+        }
+        when(aiService.generate(any(), eq(GenerationCapability.CODE_REVIEW))).thenReturn("Concise review summary");
+
+        service().execute(reviewTask);
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(aiService).generate(prompt.capture(), eq(GenerationCapability.CODE_REVIEW));
+        assertTrue(prompt.getValue().length() < 7_500);
+        assertTrue(prompt.getValue().contains("[excerpt omitted to keep the review request"));
+        assertTrue(prompt.getValue().contains("under 250 words"));
     }
 
     @Test
@@ -111,7 +152,7 @@ class CodeReviewAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(reviewTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.CODE_REVIEW));
     }
 
     @Test
@@ -126,7 +167,7 @@ class CodeReviewAgentServiceTest {
                     IllegalArgumentException.class,
                     () -> service().execute(reviewTask)
             );
-            verify(aiService, never()).generate(any());
+            verify(aiService, never()).generate(any(), eq(GenerationCapability.CODE_REVIEW));
             clearInvocations();
         }
     }
@@ -146,7 +187,7 @@ class CodeReviewAgentServiceTest {
                     IllegalArgumentException.class,
                     () -> service().execute(reviewTask)
             );
-            verify(aiService, never()).generate(any());
+            verify(aiService, never()).generate(any(), eq(GenerationCapability.CODE_REVIEW));
             if (index < PREREQUISITES.length - 1) {
                 stubOutput(index);
             }
@@ -157,7 +198,7 @@ class CodeReviewAgentServiceTest {
     @Test
     void blankAiOutputIsRejectedAndLogged() {
         stubAllOutputs();
-        when(aiService.generate(any())).thenReturn(" ");
+        when(aiService.generate(any(), eq(GenerationCapability.CODE_REVIEW))).thenReturn(" ");
 
         assertThrows(
                 IllegalStateException.class,
@@ -170,7 +211,7 @@ class CodeReviewAgentServiceTest {
     void aiFailureIsLoggedAndPropagated() {
         stubAllOutputs();
         RuntimeException failure = new RuntimeException("provider unavailable");
-        when(aiService.generate(any())).thenThrow(failure);
+        when(aiService.generate(any(), eq(GenerationCapability.CODE_REVIEW))).thenThrow(failure);
 
         assertEquals(
                 failure,
@@ -190,10 +231,11 @@ class CodeReviewAgentServiceTest {
                 IllegalStateException.class,
                 () -> service().execute(reviewTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.CODE_REVIEW));
     }
 
     private void stubAllOutputs() {
+        lenient().when(generatedFileRepository.findByWorkflowRunId(workflowRun.getId())).thenReturn(List.of());
         for (int i = 0; i < PREREQUISITES.length; i++) {
             stubOutput(i);
         }
@@ -220,7 +262,7 @@ class CodeReviewAgentServiceTest {
 
     private void clearInvocations() {
         org.mockito.Mockito.clearInvocations(
-                aiService, agentLogRepository, workflowTaskRepository
+                aiService, agentLogRepository, workflowTaskRepository, generatedFileRepository
         );
     }
 
@@ -240,7 +282,7 @@ class CodeReviewAgentServiceTest {
 
     private CodeReviewAgentService service() {
         return new CodeReviewAgentService(
-                aiService, agentLogRepository, workflowTaskRepository
+                aiService, agentLogRepository, workflowTaskRepository, generatedFileRepository
         );
     }
 }

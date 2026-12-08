@@ -11,10 +11,22 @@ import com.solaraith.backend.entity.TaskStage;
 import com.solaraith.backend.entity.TaskStatus;
 import com.solaraith.backend.entity.WorkflowTask;
 import com.solaraith.backend.repository.AgentLogRepository;
+import com.solaraith.backend.repository.GeneratedFileRepository;
 import com.solaraith.backend.repository.WorkflowTaskRepository;
 
 @Service
 public class CodeReviewAgentService {
+
+    private static final int MAX_DESCRIPTION_CHARS = 500;
+    private static final int MAX_EVIDENCE_CHARS = 600;
+    private static final int MAX_SOURCE_EVIDENCE_CHARS = 3_500;
+    private static final List<String> SOURCE_PATHS = List.of(
+            "frontend/src/App.tsx", "frontend/src/api.ts", "frontend/src/styles.css",
+            "backend/pom.xml", "backend/src/main/java/generated/app/Application.java",
+            "backend/src/main/java/generated/app/ApplicationService.java",
+            "backend/src/main/java/generated/app/ApiController.java",
+            "backend/src/main/resources/db/migration/V1__initial.sql"
+    );
 
     private static final String REQUIREMENT_OUTPUT_PREFIX =
             "Requirement analysis output:\n";
@@ -34,15 +46,18 @@ public class CodeReviewAgentService {
     private final AiService aiService;
     private final AgentLogRepository agentLogRepository;
     private final WorkflowTaskRepository workflowTaskRepository;
+    private final GeneratedFileRepository generatedFileRepository;
 
     public CodeReviewAgentService(
             AiService aiService,
             AgentLogRepository agentLogRepository,
-            WorkflowTaskRepository workflowTaskRepository
+            WorkflowTaskRepository workflowTaskRepository,
+            GeneratedFileRepository generatedFileRepository
     ) {
         this.aiService = aiService;
         this.agentLogRepository = agentLogRepository;
         this.workflowTaskRepository = workflowTaskRepository;
+        this.generatedFileRepository = generatedFileRepository;
     }
 
     /**
@@ -86,10 +101,17 @@ public class CodeReviewAgentService {
                     task, TaskStage.TESTING,
                     TESTING_OUTPUT_PREFIX, "Testing"
             );
+            String sourceEvidence = sourceEvidence(task);
             String output = aiService.generate(buildPrompt(
-                    description, requirements, architecture, frontend,
-                    backend, database, testing
-            ));
+                    excerpt(description, MAX_DESCRIPTION_CHARS),
+                    excerpt(requirements, MAX_EVIDENCE_CHARS),
+                    excerpt(architecture, MAX_EVIDENCE_CHARS),
+                    excerpt(frontend, MAX_EVIDENCE_CHARS),
+                    excerpt(backend, MAX_EVIDENCE_CHARS),
+                    excerpt(database, MAX_EVIDENCE_CHARS),
+                    excerpt(testing, MAX_EVIDENCE_CHARS),
+                    sourceEvidence
+            ), GenerationCapability.CODE_REVIEW);
             if (output == null || output.isBlank()) {
                 throw new IllegalStateException(
                         "AI provider returned blank code review output"
@@ -174,46 +196,13 @@ public class CodeReviewAgentService {
             String frontend,
             String backend,
             String database,
-            String testing
+            String testing,
+            String sourceEvidence
     ) {
         return """
-                Produce a structured code review and review-readiness
-                strategy. Use only the supplied project description and
-                prerequisite agent outputs. Remain consistent with all
-                supplied architecture and design outputs. Do not invent
-                project-specific facts. Clearly distinguish confirmed
-                inconsistencies in supplied outputs from risks,
-                recommendations, missing requirements, and assumptions.
-                Identify contradictions, classify and prioritize findings by
-                severity where appropriate, and provide actionable
-                recommendations. Do not modify source code. Do not claim
-                source code was inspected when it was not supplied. Do not
-                invent APIs, classes, components, tables, or dependencies.
-                Clearly label assumptions and open questions.
-
-                Use exactly these sections:
-                1. Executive Review Summary
-                2. Requirements Alignment Review
-                3. Architecture Consistency Review
-                4. Frontend Design Review
-                5. Backend Design Review
-                6. Database Design Review
-                7. Testing Strategy Review
-                8. API Contract Review
-                9. Authentication / Authorization Review
-                10. Validation / Error Handling Review
-                11. Workflow / Agent Execution Review
-                12. Data Integrity / Transaction Review
-                13. Security Review
-                14. Performance / Scalability Review
-                15. Maintainability / Code Quality Review
-                16. Dependency / Technology Review
-                17. Potential Risks / Failure Modes
-                18. Missing Requirements / Gaps
-                19. Recommended Improvements
-                20. Review Priority / Severity Classification
-                21. Release Readiness Assessment
-                22. Assumptions / Open Questions
+                Review persisted agent summaries and the actual saved source excerpts below. The excerpts are partial; do not claim to have reviewed files not shown. Do not modify source code.
+                Keep this handoff under 250 words. Report concrete defects, inconsistencies, security risks, and missing decisions with path and evidence. Do not invent facts.
+                Use these sections: Summary; Findings (severity and evidence); Actions; Open questions; Readiness.
 
                 Supplied project description:
                 %s
@@ -235,6 +224,9 @@ public class CodeReviewAgentService {
 
                 Testing Agent output:
                 %s
+
+                Persisted generated source excerpts:
+                %s
                 """.formatted(
                         description,
                         requirements,
@@ -242,7 +234,33 @@ public class CodeReviewAgentService {
                         frontend,
                         backend,
                         database,
-                        testing
+                        testing,
+                        sourceEvidence
                 );
+    }
+
+    private String sourceEvidence(WorkflowTask task) {
+        var files = generatedFileRepository.findByWorkflowRunId(task.getWorkflowRun().getId()).stream()
+                .filter(file -> SOURCE_PATHS.contains(file.getPath()))
+                .sorted(java.util.Comparator.comparingInt(file -> SOURCE_PATHS.indexOf(file.getPath())))
+                .toList();
+        if (files.isEmpty()) return "(No selected source files were persisted for this workflow.)";
+        StringBuilder evidence = new StringBuilder();
+        for (var file : files) {
+            if (evidence.length() >= MAX_SOURCE_EVIDENCE_CHARS) break;
+            int remaining = MAX_SOURCE_EVIDENCE_CHARS - evidence.length();
+            int contentLimit = Math.max(0, remaining - file.getPath().length() - 10);
+            if (contentLimit == 0) break;
+            String content = file.getContent() == null ? "" : file.getContent();
+            evidence.append("\n--- ").append(file.getPath()).append(" ---\n")
+                    .append(content, 0, Math.min(content.length(), contentLimit));
+            if (content.length() > contentLimit) evidence.append("\n[excerpt truncated]");
+        }
+        return evidence.toString();
+    }
+
+    private String excerpt(String value, int maximum) {
+        if (value == null || value.length() <= maximum) return value == null ? "" : value;
+        return value.substring(0, maximum) + "\n[excerpt omitted to keep the review request within its context budget]";
     }
 }

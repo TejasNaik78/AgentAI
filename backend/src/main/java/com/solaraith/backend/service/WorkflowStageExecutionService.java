@@ -80,32 +80,35 @@ public class WorkflowStageExecutionService {
             return;
         }
 
-        try {
-            if (task.getStatus() == TaskStatus.WAITING) {
-                workflowTaskService.updateTaskStatus(
-                        projectId, workflowId, task.getId(),
-                        TaskStatus.RUNNING, userPrincipal
-                );
-                task.setStatus(TaskStatus.RUNNING);
-            }
+        GenerationTaskContext.withTask(task, () -> {
+            try {
+                if (task.getStatus() == TaskStatus.WAITING) {
+                    workflowTaskService.updateTaskStatus(
+                            projectId, workflowId, task.getId(),
+                            TaskStatus.RUNNING, userPrincipal
+                    );
+                    task.setStatus(TaskStatus.RUNNING);
+                }
 
-            String report = artifacts.savedReport(task).orElseGet(() -> agentFor(stage).apply(task));
-            artifacts.generate(task, report);
-            workflowTaskService.updateTaskStatus(
-                    projectId, workflowId, task.getId(),
-                    TaskStatus.COMPLETED, userPrincipal
-            );
-            task.setStatus(TaskStatus.COMPLETED);
-        } catch (RuntimeException exception) {
-            if (task.getStatus() == TaskStatus.RUNNING) {
+                String report = artifacts.savedReport(task).orElseGet(() -> agentFor(stage).apply(task));
+                artifacts.generate(task, report);
                 workflowTaskService.updateTaskStatus(
                         projectId, workflowId, task.getId(),
-                        TaskStatus.FAILED, userPrincipal
+                        TaskStatus.COMPLETED, userPrincipal
                 );
-                task.setStatus(TaskStatus.FAILED);
+                task.setStatus(TaskStatus.COMPLETED);
+                return null;
+            } catch (RuntimeException exception) {
+                if (task.getStatus() == TaskStatus.RUNNING) {
+                    workflowTaskService.updateTaskStatus(
+                            projectId, workflowId, task.getId(),
+                            TaskStatus.FAILED, userPrincipal
+                    );
+                    task.setStatus(TaskStatus.FAILED);
+                }
+                throw exception;
             }
-            throw exception;
-        }
+        });
     }
 
     private Function<WorkflowTask, String> agentFor(TaskStage stage) {

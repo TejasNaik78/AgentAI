@@ -263,11 +263,14 @@ final class ApplicationContractFormat {
                 continue;
             }
             if (location.equals("path")) {
-                // Placeholders are authoritative; ignore model-invented path parameters.
                 if (path.containsKey(name)) path.put(name, type);
+                else if (path.isEmpty()) {
+                    errors.add(label + " parameter location must match a path placeholder.");
+                }
             } else if (location.equals("query")) {
-                if (path.containsKey(name)) path.put(name, type);
-                else query.put(name, type);
+                if (path.containsKey(name)) {
+                    errors.add(label + " query parameter name must not match a path placeholder.");
+                } else query.put(name, type);
             } else {
                 errors.add(label + " parameter location must be path or query.");
             }

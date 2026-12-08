@@ -11,24 +11,28 @@ import com.solaraith.backend.security.UserPrincipal;
 public class WorkflowExecutionService {
 
     private final WorkflowStageExecutionService workflowStageExecutionService;
+    private final RemoteGenerationLimits remoteGenerationLimits;
 
     public WorkflowExecutionService(
-            WorkflowStageExecutionService workflowStageExecutionService
+            WorkflowStageExecutionService workflowStageExecutionService,
+            RemoteGenerationLimits remoteGenerationLimits
     ) {
         this.workflowStageExecutionService = workflowStageExecutionService;
+        this.remoteGenerationLimits = remoteGenerationLimits;
     }
 
     @Async("workflowTaskExecutor")
     public void executeWorkflow(
             UUID projectId,
             UUID workflowId,
-            UserPrincipal userPrincipal
+            UserPrincipal userPrincipal,
+            boolean externalAiConsent
     ) {
-        for (TaskStage stage : TaskStage.values()) {
-            workflowStageExecutionService.markRunning(projectId, workflowId, userPrincipal, stage);
-            workflowStageExecutionService.executeStage(
-                    projectId, workflowId, userPrincipal, stage
-            );
-        }
+        remoteGenerationLimits.withinWorkflow(projectId, workflowId, externalAiConsent, () -> {
+            for (TaskStage stage : TaskStage.values()) {
+                workflowStageExecutionService.markRunning(projectId, workflowId, userPrincipal, stage);
+                workflowStageExecutionService.executeStage(projectId, workflowId, userPrincipal, stage);
+            }
+        });
     }
 }

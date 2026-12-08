@@ -67,8 +67,7 @@ public class DatabaseAgentService {
                     "Backend"
             );
             String output = aiService.generate(
-                    buildPrompt(description, architecture, backend)
-            );
+                    buildPrompt(description, architecture, backend), GenerationCapability.DATABASE);
             if (output == null || output.isBlank()) {
                 throw new IllegalStateException(
                         "AI provider returned blank database output"

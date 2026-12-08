@@ -24,6 +24,9 @@ public class WorkflowRun {
     @Column(nullable = false, length = 30)
     private WorkflowStatus status = WorkflowStatus.PENDING;
 
+    @Column(name = "external_ai_consent", nullable = false)
+    private boolean externalAiConsent;
+
     @OneToMany(mappedBy = "workflowRun", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("createdAt ASC")
     private List<WorkflowTask> tasks = new ArrayList<>();
@@ -84,6 +87,10 @@ public class WorkflowRun {
     public void setStatus(WorkflowStatus status) {
         this.status = status;
     }
+
+    public boolean isExternalAiConsent() { return externalAiConsent; }
+
+    public void setExternalAiConsent(boolean externalAiConsent) { this.externalAiConsent = externalAiConsent; }
 
     public List<WorkflowTask> getTasks() {
         return tasks;

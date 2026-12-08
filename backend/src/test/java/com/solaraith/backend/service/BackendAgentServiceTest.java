@@ -70,12 +70,12 @@ class BackendAgentServiceTest {
     @Test
     void validInputUsesAllContextRequestsConcisePlanAndPersistsInfo() {
         stubPrerequisites();
-        when(aiService.generate(any())).thenReturn("A backend plan");
+        when(aiService.generate(any(), eq(GenerationCapability.BACKEND))).thenReturn("A backend plan");
 
         assertEquals("A backend plan", service().execute(backendTask));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(aiService).generate(prompt.capture());
+        verify(aiService).generate(prompt.capture(), eq(GenerationCapability.BACKEND));
         String value = prompt.getValue();
         String normalizedPrompt = value.replaceAll("\\s+", " ");
         assertTrue(value.contains(
@@ -104,7 +104,7 @@ class BackendAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(backendTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.BACKEND));
     }
 
     @Test
@@ -117,7 +117,7 @@ class BackendAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(backendTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.BACKEND));
         verifyErrorLog();
     }
 
@@ -133,7 +133,7 @@ class BackendAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(backendTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.BACKEND));
         verifyErrorLog();
     }
 
@@ -148,7 +148,7 @@ class BackendAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(backendTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.BACKEND));
         verifyErrorLog();
     }
 
@@ -165,14 +165,14 @@ class BackendAgentServiceTest {
                 IllegalArgumentException.class,
                 () -> service().execute(backendTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.BACKEND));
         verifyErrorLog();
     }
 
     @Test
     void blankAiOutputIsRejectedAndLogged() {
         stubPrerequisites();
-        when(aiService.generate(any())).thenReturn(" ");
+        when(aiService.generate(any(), eq(GenerationCapability.BACKEND))).thenReturn(" ");
 
         assertThrows(
                 IllegalStateException.class,
@@ -185,7 +185,7 @@ class BackendAgentServiceTest {
     void aiFailureIsLoggedAndPropagated() {
         stubPrerequisites();
         RuntimeException failure = new RuntimeException("provider unavailable");
-        when(aiService.generate(any())).thenThrow(failure);
+        when(aiService.generate(any(), eq(GenerationCapability.BACKEND))).thenThrow(failure);
 
         assertEquals(
                 failure,
@@ -205,7 +205,7 @@ class BackendAgentServiceTest {
                 IllegalStateException.class,
                 () -> service().execute(backendTask)
         );
-        verify(aiService, never()).generate(any());
+        verify(aiService, never()).generate(any(), eq(GenerationCapability.BACKEND));
     }
 
     private void stubPrerequisites() {

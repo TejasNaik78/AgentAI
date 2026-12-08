@@ -67,8 +67,7 @@ public class BackendAgentService {
                     "Frontend"
             );
             String output = aiService.generate(
-                    buildPrompt(description, architecture, frontend)
-            );
+                    buildPrompt(description, architecture, frontend), GenerationCapability.BACKEND);
             if (output == null || output.isBlank()) {
                 throw new IllegalStateException(
                         "AI provider returned blank backend output"

@@ -16,19 +16,23 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.solaraith.backend.dto.WorkflowResponse;
 import com.solaraith.backend.dto.WorkflowStartResponse;
+import com.solaraith.backend.dto.AiGenerationActivityResponse;
 import com.solaraith.backend.entity.WorkflowStatus;
 import com.solaraith.backend.security.UserPrincipal;
 import com.solaraith.backend.exception.DuplicateResourceException;
 import com.solaraith.backend.service.WorkflowService;
+import com.solaraith.backend.repository.AiGenerationEventRepository;
 
 @RestController
 @RequestMapping("/projects/{projectId}/workflows")
 public class WorkflowController {
 
     private final WorkflowService workflowService;
+    private final AiGenerationEventRepository aiGenerationEventRepository;
 
-    public WorkflowController(WorkflowService workflowService) {
+    public WorkflowController(WorkflowService workflowService, AiGenerationEventRepository aiGenerationEventRepository) {
         this.workflowService = workflowService;
+        this.aiGenerationEventRepository = aiGenerationEventRepository;
     }
 
     @PostMapping
@@ -74,6 +78,19 @@ public class WorkflowController {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping("/{workflowId}/ai-activity")
+    public ResponseEntity<List<AiGenerationActivityResponse>> getAiGenerationActivity(
+            @PathVariable UUID projectId,
+            @PathVariable UUID workflowId,
+            @AuthenticationPrincipal UserPrincipal userPrincipal
+    ) {
+        // Reuse the existing project/workflow ownership check before exposing telemetry.
+        workflowService.getWorkflowById(projectId, workflowId, userPrincipal);
+        var events = aiGenerationEventRepository.findByWorkflowRunIdOrderByRequestedAtDesc(workflowId)
+                .stream().map(AiGenerationActivityResponse::from).toList();
+        return ResponseEntity.ok(events);
+    }
+
     @PutMapping("/{workflowId}/status")
     public ResponseEntity<WorkflowResponse> updateWorkflowStatus(
             @PathVariable UUID projectId,
@@ -98,21 +115,24 @@ public class WorkflowController {
     public WorkflowStartResponse retryWorkflow(
             @PathVariable UUID projectId,
             @PathVariable UUID workflowId,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
+            @AuthenticationPrincipal UserPrincipal userPrincipal,
+            @RequestParam(defaultValue = "false") boolean externalAiConsent
     ) {
-        return workflowService.retryWorkflow(projectId, workflowId, userPrincipal);
+        return workflowService.retryWorkflow(projectId, workflowId, userPrincipal, externalAiConsent);
     }
 
     @PostMapping("/{workflowId}/start")
     public ResponseEntity<WorkflowStartResponse> startWorkflow(
             @PathVariable UUID projectId,
             @PathVariable UUID workflowId,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
+            @AuthenticationPrincipal UserPrincipal userPrincipal,
+            @RequestParam(defaultValue = "false") boolean externalAiConsent
     ) {
         WorkflowStartResponse response = workflowService.startWorkflow(
                 projectId,
                 workflowId,
-                userPrincipal
+                userPrincipal,
+                externalAiConsent
         );
 
         return ResponseEntity.ok(response);

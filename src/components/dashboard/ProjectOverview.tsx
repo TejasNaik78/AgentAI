@@ -1,5 +1,5 @@
 import WorkflowArtifacts from "./WorkflowArtifacts";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 
 import { useDashboardStore } from "../../store/dashboardStore";
@@ -8,6 +8,7 @@ import { getProjects } from "../../services/projectService";
 
 import {
   createWorkflow,
+  getAiGenerationActivity,
   getWorkflowTasks,
   getWorkflows,
   retryWorkflow,
@@ -21,6 +22,7 @@ import type {
   WorkflowTask,
   TaskStage,
   TaskStatus,
+  AiGenerationActivity,
 } from "../../types/workflow";
 
 import {
@@ -382,10 +384,6 @@ export default function ProjectOverview() {
     (state) => state.stats,
   );
 
-  const activities = useDashboardStore(
-    (state) => state.activities,
-  );
-
   const [project, setProject] =
     useState<DisplayProject | null>(null);
 
@@ -395,6 +393,7 @@ export default function ProjectOverview() {
   const [tasks, setTasks] = useState<WorkflowTask[]>(
     [],
   );
+  const [aiActivity, setAiActivity] = useState<AiGenerationActivity[]>([]);
 
   const [isLoadingProject, setIsLoadingProject] =
     useState(true);
@@ -475,8 +474,12 @@ export default function ProjectOverview() {
     setProjectError("");
 
     try {
+      const externalAiConsent = workflow.externalAiConsent || window.confirm(
+        "Allow Solaraith to send this project's requirements and workflow content to Google Gemini? Choose Cancel to stop without sending project data."
+      );
+      if (!externalAiConsent) return;
       const launch = workflow.status === "FAILED" ? retryWorkflow : startWorkflow;
-      await launch(project.id, workflow.id);
+      await launch(project.id, workflow.id, externalAiConsent);
       await refreshWorkflowData(project.id);
     } catch (error) {
       setProjectError(
@@ -486,21 +489,6 @@ export default function ProjectOverview() {
       setIsStartingWorkflow(false);
     }
   };
-
-  /**
-   * Keep the existing dashboard simulation alive for
-   * statistics and recent activity.
-   *
-   * The engineering pipeline itself does NOT use the
-   * simulated agent state anymore.
-   */
-  useEffect(() => {
-    const unsubscribe = useDashboardStore
-      .getState()
-      .startSimulation();
-
-    return () => unsubscribe();
-  }, []);
 
   /**
    * Load the authenticated user's real project,
@@ -715,6 +703,34 @@ let backendTasks: WorkflowTask[] = [];
     };
   }, [project?.id, workflow?.id, workflow?.status]);
 
+  // Load actual persisted provider events. While a workflow runs, refresh after
+  // each response so no simulated request or token counts appear in the UI.
+  useEffect(() => {
+    if (!project?.id || !workflow?.id) {
+      setAiActivity([]);
+      return;
+    }
+    let cancelled = false;
+    let timeoutId: number | undefined;
+    const refresh = async () => {
+      try {
+        const events = await getAiGenerationActivity(project.id, workflow.id);
+        if (!cancelled) setAiActivity(events);
+      } catch (error) {
+        if (!cancelled) console.error("Failed to refresh AI generation activity:", error);
+      } finally {
+        if (!cancelled && workflow.status === "RUNNING") {
+          timeoutId = window.setTimeout(refresh, 2000);
+        }
+      }
+    };
+    void refresh();
+    return () => {
+      cancelled = true;
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+  }, [project?.id, workflow?.id, workflow?.status]);
+
   /**
    * Find a real WorkflowTask by stage.
    */
@@ -783,6 +799,20 @@ let backendTasks: WorkflowTask[] = [];
       status: mapTaskStatus(status),
     };
   });
+
+  const geminiEvents = aiActivity.filter((event) =>
+    event.provider === "openai-compatible" && event.model.toLowerCase().includes("gemini"),
+  );
+  const geminiResponses = geminiEvents.filter((event) => event.httpStatus != null);
+  const geminiSuccesses = geminiResponses.filter((event) =>
+    event.outcome === "SUCCEEDED" && event.httpStatus! >= 200 && event.httpStatus! < 300,
+  );
+  const tokenEvents = geminiEvents.filter((event) => event.totalTokens != null);
+  const geminiTokens = tokenEvents.reduce((sum, event) => sum + (event.totalTokens ?? 0), 0);
+  const agentRequestCounts = geminiResponses.reduce<Record<string, number>>((counts, event) => {
+    counts[event.agentName] = (counts[event.agentName] ?? 0) + 1;
+    return counts;
+  }, {});
 
   /**
    * Loading state.
@@ -1315,89 +1345,65 @@ let backendTasks: WorkflowTask[] = [];
 
               <div>
                 <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                  Recent Activity
+                  Gemini API Activity
                 </h2>
 
                 <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                  Latest project events
+                  Provider responses recorded for this workflow
                 </p>
               </div>
             </div>
 
-            {/* Activity List */}
-            <div className="mt-6 space-y-5">
-              <AnimatePresence initial={false}>
-                {activities
-                  .slice(0, 5)
-                  .map((item, index) => (
-                    <motion.div
-                      key={`${item.text}-${item.timestamp.getTime()}`}
-                      initial={{
-                        opacity: 0,
-                        x: 10,
-                      }}
-                      animate={{
-                        opacity: 1,
-                        x: 0,
-                      }}
-                      exit={{
-                        opacity: 0,
-                        scale: 0.95,
-                      }}
-                      transition={{
-                        duration: 0.3,
-                      }}
-                      className="relative flex gap-3"
-                    >
-                      {index !==
-                        Math.min(
-                          activities.length,
-                          5,
-                        ) -
-                          1 && (
-                        <div
-                          className="
-                            absolute
-                            left-[7px]
-                            top-4
-                            h-[calc(100%+8px)]
-                            w-px
-                            bg-[var(--border)]
-                          "
-                        />
-                      )}
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-3">
+                <p className="text-lg font-semibold text-[var(--foreground)]">{geminiEvents.length}</p>
+                <p className="text-[10px] text-[var(--muted-foreground)]">Generation attempts logged</p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-3">
+                <p className="text-lg font-semibold text-[var(--foreground)]">{geminiResponses.length}</p>
+                <p className="text-[10px] text-[var(--muted-foreground)]">HTTP responses received</p>
+              </div>
+              <div className="col-span-2 rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-3">
+                <p className="text-sm font-semibold text-[var(--foreground)]">
+                  {tokenEvents.length ? geminiTokens.toLocaleString() : "Unavailable"}
+                </p>
+                <p className="text-[10px] text-[var(--muted-foreground)]">
+                  Reported tokens{tokenEvents.length ? " (input + output)" : "; provider did not report usage yet"}
+                </p>
+              </div>
+            </div>
 
-                      <div
-                        className="
-                          relative
-                          z-10
-                          mt-1
-                          h-3.5
-                          w-3.5
-                          shrink-0
-                          rounded-full
-                          border-2
-                          border-cyan-400/30
-                          bg-[var(--background)]
-                        "
-                      >
-                        {index === 0 && (
-                          <span className="absolute inset-0 animate-ping rounded-full bg-cyan-400/30" />
-                        )}
-                      </div>
+            <p className="mt-2 text-[10px] text-[var(--muted-foreground)]">
+              HTTP 2xx generations: {geminiSuccesses.length}. Last success: {geminiSuccesses[0]
+                ? new Date(geminiSuccesses[0].completedAt ?? geminiSuccesses[0].requestedAt).toLocaleString()
+                : "none recorded"}
+            </p>
 
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium leading-5 text-[var(--foreground-secondary)]">
-                          {item.text}
-                        </p>
+            <div className="mt-4 space-y-1">
+              {Object.entries(agentRequestCounts).length ? Object.entries(agentRequestCounts).map(([agent, count]) => (
+                <div key={agent} className="flex justify-between text-[10px] text-[var(--muted-foreground)]">
+                  <span>{agent}</span><span>{count} response{count === 1 ? "" : "s"}</span>
+                </div>
+              )) : <p className="text-xs text-[var(--muted-foreground)]">No Gemini HTTP responses recorded for this workflow yet.</p>}
+            </div>
 
-                        <p className="mt-1 text-[9px] text-[var(--subtle-foreground)]">
-                          {item.time}
-                        </p>
-                      </div>
-                    </motion.div>
-                  ))}
-              </AnimatePresence>
+            <div className="mt-5 space-y-4 border-t border-[var(--border)] pt-4">
+              {geminiEvents.slice(0, 5).map((event) => (
+                <div key={event.requestId} className="flex gap-3">
+                  <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${event.outcome === "SUCCEEDED" ? "bg-emerald-500" : event.outcome === "FAILED" ? "bg-red-500" : "bg-amber-400"}`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2">
+                      <p className="text-xs font-medium text-[var(--foreground-secondary)]">{event.agentName}</p>
+                      <span className="text-[9px] text-[var(--subtle-foreground)]">{event.httpStatus ? `HTTP ${event.httpStatus}` : "No HTTP response"}</span>
+                    </div>
+                    <p className="mt-1 break-words text-[10px] text-[var(--muted-foreground)]">{event.model} · {event.durationMs == null ? "duration unavailable" : `${event.durationMs} ms`}</p>
+                    <p className="mt-1 break-all font-mono text-[9px] text-[var(--subtle-foreground)]">Request ID: {event.requestId}</p>
+                    {event.totalTokens != null && <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">{event.totalTokens.toLocaleString()} reported tokens</p>}
+                    {event.errorDetails && <p role="alert" className="mt-1 break-words text-[10px] text-red-400">{event.errorCategory}: {event.errorDetails}</p>}
+                    <p className="mt-1 text-[9px] text-[var(--subtle-foreground)]">{new Date(event.requestedAt).toLocaleString()}</p>
+                  </div>
+                </div>
+              ))}
             </div>
 
             {/* Project Health */}

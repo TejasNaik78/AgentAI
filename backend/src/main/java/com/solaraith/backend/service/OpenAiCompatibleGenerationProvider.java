@@ -113,8 +113,10 @@ final class OpenAiCompatibleGenerationProvider implements GenerationProvider {
                     || request.prompt().contains(key)) {
                 throw failure("CREDENTIALS", "Remote prompt contains credential material.");
             }
-            if (estimateTokens(payload) > options.context()) {
-                throw failure("CONTEXT", "Request exceeds the conservative remote context limit.");
+            long estimatedTokens = estimateTokens(payload);
+            if (estimatedTokens > options.context()) {
+                throw failure("CONTEXT", "Request is estimated at " + estimatedTokens
+                        + " tokens, above the configured remote context limit of " + options.context() + ".");
             }
             HttpRequest http = HttpRequest.newBuilder(endpoint).timeout(options.timeout())
                     .header("Authorization", "Bearer " + key)
@@ -129,21 +131,30 @@ final class OpenAiCompatibleGenerationProvider implements GenerationProvider {
                     if (status == 429 || status == 402 || reason.contains("billing") || reason.contains("payment")
                             || reason.contains("resource_exhausted") || reason.contains("quota")) {
                         limits.block();
-                        throw failure("QUOTA_OR_BILLING", "Gemini quota or billing restriction stopped this run.");
+                        throw failure("QUOTA_OR_BILLING", "Gemini quota or billing restriction stopped this run.", status);
                     }
                 }
                 if (status == 503) {
                     limits.deferAfterServiceUnavailable();
-                    throw failure("TRANSIENT_HTTP_503", "Remote provider temporarily unavailable (HTTP 503).");
+                    throw failure("TRANSIENT_HTTP_503", "Remote provider temporarily unavailable (HTTP 503).", status);
                 }
-                throw failure("HTTP_" + status, "Remote provider returned HTTP " + status + ".");
+                throw failure("HTTP_" + status, "Remote provider returned HTTP " + status + ".", status);
             }
-            var decoded = decode(response.body(), key, request.schema() != null);
+            Response decoded;
+            try {
+                decoded = decode(response.body(), key, request.schema() != null, status, options.model());
+            } catch (AiService.GenerationFailure failure) {
+                if (failure.httpStatus() != null) throw failure;
+                throw new AiService.GenerationFailure(ID, failure.category(), failure.getMessage(), status);
+            } catch (IOException failure) {
+                throw failure("PROTOCOL", "Remote provider returned an unreadable response.", status);
+            }
             if ((decoded.promptTokens() != null && decoded.promptTokens() > options.context())
                     || (decoded.completionTokens() != null && decoded.completionTokens() > options.maxOutput())) {
                 limits.block();
                 throw failure("BUDGET", "Provider reported usage above the configured request limits.");
             }
+            limits.successfulResponse();
             return decoded;
         } catch (java.net.http.HttpTimeoutException exception) {
             throw new AiService.GenerationTimeout("Remote generation reached its configured timeout.");
@@ -160,7 +171,7 @@ final class OpenAiCompatibleGenerationProvider implements GenerationProvider {
      * count individually, while letter/digit runs count one token per three
      * code points. A 25% margin covers tokenizer differences.
      */
-    private static long estimateTokens(byte[] payload) {
+    static long estimateTokens(byte[] payload) {
         String text = new String(payload, StandardCharsets.UTF_8);
         long estimate = 128; // provider framing and tokenizer overhead
         int alphanumericRun = 0;
@@ -181,7 +192,7 @@ final class OpenAiCompatibleGenerationProvider implements GenerationProvider {
         return (estimate * 5L + 3L) / 4L;
     }
 
-    private Response decode(byte[] response, String key, boolean structured) throws IOException {
+    private Response decode(byte[] response, String key, boolean structured, int httpStatus, String expectedModel) throws IOException {
         JsonNode json = mapper.readTree(response);
         if (json == null || !json.isObject()) throw failure("PROTOCOL", "Remote response is not a completion object.");
         JsonNode choice = json.path("choices").path(0);
@@ -205,8 +216,16 @@ final class OpenAiCompatibleGenerationProvider implements GenerationProvider {
         }
         var usage = json.path("usage");
         String model = json.path("model").asText(null);
-        return new Response(content.asText(), model != null && model.contains(key) ? null : model,
-                tokenCount(usage.path("prompt_tokens")), tokenCount(usage.path("completion_tokens")), finish);
+        if (!safeResponseModel(model, key) || !model.equals(expectedModel)) {
+            throw failure("MODEL_MISMATCH", "Remote response did not confirm the configured model.", httpStatus);
+        }
+        return new Response(content.asText(), model,
+                tokenCount(usage.path("prompt_tokens")), tokenCount(usage.path("completion_tokens")), finish, httpStatus);
+    }
+
+    private static boolean safeResponseModel(String model, String key) {
+        return model != null && !model.isBlank() && !model.contains(key)
+                && model.matches("[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,127}");
     }
 
     private static Integer tokenCount(JsonNode node) {
@@ -258,5 +277,9 @@ final class OpenAiCompatibleGenerationProvider implements GenerationProvider {
 
     private static AiService.GenerationFailure failure(String category, String reason) {
         return RemoteGenerationLimits.rejection(category, reason);
+    }
+
+    private static AiService.GenerationFailure failure(String category, String reason, int status) {
+        return new AiService.GenerationFailure(ID, category, reason, status);
     }
 }

@@ -54,8 +54,7 @@ public class ArchitectureAgentService {
 
         try {
             String output = aiService.generate(
-                    buildPrompt(description, requirements)
-            );
+                    buildPrompt(description, requirements), GenerationCapability.ARCHITECTURE);
             if (output.isBlank()) {
                 throw new IllegalStateException(
                         "AI provider returned blank architecture output"

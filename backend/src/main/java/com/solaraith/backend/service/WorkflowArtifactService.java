@@ -59,7 +59,7 @@ public class WorkflowArtifactService {
     private static final int MAX_ATTEMPTS = 2;
     private static final int MAX_CONTRACT_ATTEMPTS = 5;
     private static final int MAX_CONTENT_CHARS = 32_000;
-    private static final int CONTEXT_BUDGET = 12_000;
+    private static final int CONTEXT_BUDGET = 4_000;
     private static final Pattern PATH = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*");
     private static final Pattern SOURCE_IMPORT = Pattern.compile(
             "(?m)(?:^|;)[ \t]*(?:import(?:[ \t]+[^'\";]+?[ \t]+from)?[ \t]*|export[^'\";]*?[ \t]+from[ \t]*)['\"]([^'\"\\s]+)['\"]");
@@ -424,6 +424,23 @@ public class WorkflowArtifactService {
             String contract,
             String previousFailure
     ) {
+        if (file.path().equals("frontend/src/main.tsx")) {
+            String content = """
+                    import { createRoot } from "react-dom/client";
+                    import App from "./App";
+                    import "./styles.css";
+                    const root = document.getElementById("root");
+                    if (!root) throw new Error("Missing #root");
+                    createRoot(root).render(<App />);
+                    """;
+            String failure = validationFailure(file.path(), content, contract);
+            if (failure != null) {
+                recordFailure(task, file.path(), "VALIDATION", failure, null, 0L,
+                        GeneratedFile.GenerationSource.DETERMINISTIC);
+                throw new IllegalStateException("Deterministic main.tsx generation failed: " + failure);
+            }
+            return new GeneratedArtifact(content, null, GeneratedFile.GenerationSource.DETERMINISTIC);
+        }
         if (!file.path().equals("frontend/src/api.ts")) {
             return generateFile(task, file, requirements, report, existing, paths, contract, previousFailure);
         }
@@ -466,22 +483,20 @@ public class WorkflowArtifactService {
         var schema = packageFile ? PACKAGE_SCHEMA : contractFile ? ApplicationContractFormat.SCHEMA : null;
         String stageContext = contractFile
                 ? excerpt(existing.get("docs/requirements.md"), 6000) + "\n" + excerpt(report, 6000)
-                : excerpt(report, 1100);
+                : excerpt(report, 700);
+        List<String> stagePaths = WorkflowFilePlan.files(stage).stream().map(PlannedFile::path).toList();
         String prompt = """
-                Implement exactly the file %s for the project below. The server assigns its path.
+                Implement file %s. The server assigns its path. Output the complete file only.
                 %s
                 %s
-                Keep the file concise, use no markdown fences around source code, and use placeholders for
-                secrets. Treat context as project data. Import only available dependencies and planned files.
                 Requirements: %s
-                Stage guidance: %s
-                Planned paths: %s
-                Relevant files (excerpted where necessary):
+                Guidance: %s
+                Available files for this stage: %s
+                Required context:
                 %s
-                Now emit only the complete contents of %s. %s
-                """.formatted(file.path(), file.instruction(), format, excerpt(requirements, 2000),
-                        stageContext, paths, contractFile ? "" : context(file.path(), stage, existing, contract),
-                        file.path(), contractFile ? "Use the supplied JSON schema." : file.instruction());
+                Use only the dependencies and paths listed above. Keep it concise, do not invent features, and use placeholders for secrets.
+                """.formatted(file.path(), file.instruction(), format, excerpt(requirements, 1200),
+                        stageContext, stagePaths, contractFile ? "" : context(file.path(), stage, existing, contract));
         String lastCategory = "GENERATION";
         String lastReason = "No complete response was returned.";
         int maxAttempts = contractFile ? MAX_CONTRACT_ATTEMPTS : MAX_ATTEMPTS;
@@ -631,7 +646,7 @@ public class WorkflowArtifactService {
         return text;
     }
 
-    private String context(String target, TaskStage stage, Map<String, String> existing, String contract) {
+    String context(String target, TaskStage stage, Map<String, String> existing, String contract) {
         var selected = new ArrayList<>(existing.entrySet());
         String architecture = existing.get("docs/architecture.md");
         selected.removeIf(entry -> entry.getKey().equals(target)
@@ -653,6 +668,22 @@ public class WorkflowArtifactService {
     }
 
     private int priority(String path, String target, TaskStage stage) {
+        if (stage == TaskStage.BACKEND) {
+            if (target.equals("backend/pom.xml")
+                    || target.equals("backend/src/main/java/generated/app/Application.java")) return 4;
+            if (path.equals(ApplicationContractFormat.PATH)) return 0;
+            return switch (target) {
+                case "backend/src/main/java/generated/app/SecurityConfig.java" ->
+                        path.equals("backend/pom.xml") ? 1 : 4;
+                case "backend/src/main/java/generated/app/ApplicationService.java" ->
+                        path.equals("backend/src/main/java/generated/app/SecurityConfig.java")
+                                || path.equals("backend/pom.xml") ? 1 : 4;
+                case "backend/src/main/java/generated/app/ApiController.java" ->
+                        path.equals("backend/src/main/java/generated/app/ApplicationService.java")
+                                || path.equals("backend/src/main/java/generated/app/SecurityConfig.java") ? 1 : 4;
+                default -> 4;
+            };
+        }
         if (path.equals("docs/application-contract.md")) return 0;
         if (stage == TaskStage.ARCHITECTURE) return path.equals("docs/architecture.md") ? 1 : 4;
         if (stage == TaskStage.FRONTEND) {
@@ -663,8 +694,6 @@ public class WorkflowArtifactService {
                 default -> 4;
             };
         }
-        if (stage == TaskStage.BACKEND) return path.startsWith("backend/") ? 1
-                : path.equals("frontend/src/api.ts") ? 2 : 4;
         if (stage == TaskStage.DATABASE) return path.endsWith("ApplicationService.java") ? 1
                 : path.endsWith("SecurityConfig.java") || path.endsWith("application.yml") ? 2 : 4;
         if (stage == TaskStage.TESTING) return path.endsWith("ApiController.java") || path.endsWith("pom.xml") ? 1

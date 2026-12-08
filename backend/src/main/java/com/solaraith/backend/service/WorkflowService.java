@@ -35,9 +35,13 @@ public interface WorkflowService {
 
     WorkflowStartResponse retryWorkflow(UUID projectId, UUID workflowId, UserPrincipal userPrincipal);
 
+    WorkflowStartResponse retryWorkflow(UUID projectId, UUID workflowId, UserPrincipal userPrincipal, boolean externalAiConsent);
+
     WorkflowStartResponse startWorkflow(
             UUID projectId,
             UUID workflowId,
             UserPrincipal userPrincipal
     );
+
+    WorkflowStartResponse startWorkflow(UUID projectId, UUID workflowId, UserPrincipal userPrincipal, boolean externalAiConsent);
 }
