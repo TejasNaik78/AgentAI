@@ -1,0 +1,74 @@
+spring:
+  application:
+    name: solaraith-backend
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:solaraith_db}}}
+    username: ${SPRING_DATASOURCE_USERNAME:${DB_USERNAME:}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    show-sql: ${JPA_SHOW_SQL:false}
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+    open-in-view: false
+
+  ai:
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        options:
+          model: ${OLLAMA_MODEL:llama3.2}
+
+server:
+  port: ${PORT:8080}
+  servlet:
+    context-path: ${SERVER_SERVLET_CONTEXT_PATH:/api}
+
+# Application & Security environment bindings (No hardcoded credentials)
+app:
+  generation:
+    deterministic-scaffolds: ${APP_GENERATION_DETERMINISTIC_SCAFFOLDS:false}
+    default:
+      # Keep local generation as the normal default. The opt-in launcher sets this to
+      # openai-compatible for every capability in a single Gemini run.
+      provider: ${APP_GENERATION_DEFAULT_PROVIDER:ollama}
+    # Optional app.generation.default and app.generation.capabilities.<capability> keys:
+    # provider, model, context, max-output, temperature, timeout (for example 45s).
+    # Capabilities: requirements, architecture, route-inventory, endpoint-metadata,
+    # frontend, website, backend, database, testing, code-review, devops.
+    website:
+      tooling-root: ${SOLARAITH_WEBSITE_TOOLING_ROOT:}
+      deterministic-styling: ${SOLARAITH_WEBSITE_DETERMINISTIC_STYLING:false}
+    remote:
+      gemini-free-tier: ${SOLARAITH_GEMINI_FREE_TIER:false}
+      gemini-daily-limit: ${SOLARAITH_GEMINI_DAILY_LIMIT:}
+      gemini-daily-remaining: ${SOLARAITH_GEMINI_DAILY_REMAINING:}
+      enabled: ${SOLARAITH_REMOTE_ENABLED:false}
+      allowed-workflows: ${SOLARAITH_REMOTE_ALLOWED_WORKFLOWS:}
+      endpoint: ${SOLARAITH_REMOTE_ENDPOINT:https://generativelanguage.googleapis.com/v1beta/openai/chat/completions}
+      model: ${SOLARAITH_REMOTE_MODEL:gemini-3.5-flash-lite}
+      output-limit-field: ${SOLARAITH_REMOTE_OUTPUT_LIMIT_FIELD:max_tokens}
+      # Gemini's JSON-object mode avoids unsupported JSON Schema keywords while the
+      # application still validates each response against its local contract.
+      structured-output: ${SOLARAITH_REMOTE_STRUCTURED_OUTPUT:json-object}
+      max-requests: ${SOLARAITH_REMOTE_MAX_REQUESTS:}
+      max-tokens: ${SOLARAITH_REMOTE_MAX_TOKENS:}
+      max-estimated-cost-usd: ${SOLARAITH_REMOTE_MAX_ESTIMATED_COST_USD:}
+      input-usd-per-million-tokens: ${SOLARAITH_REMOTE_INPUT_USD_PER_MILLION_TOKENS:}
+      output-usd-per-million-tokens: ${SOLARAITH_REMOTE_OUTPUT_USD_PER_MILLION_TOKENS:}
+  jwt:
+    secret: ${JWT_SECRET:}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+
+logging:
+  level:
+    root: INFO
+    com.solaraith.backend: ${LOG_LEVEL:INFO}

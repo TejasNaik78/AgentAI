@@ -1,0 +1,197 @@
+Solaraith-main/
+├── README.md
+├── index.html
+├── package.json
+├── package-lock.json
+├── tsconfig.json
+├── tsconfig.app.json
+├── tsconfig.node.json
+├── vite.config.ts
+├── public/
+│   ├── favicon.svg
+│   ├── icons.svg
+│   ├── audio/
+│   │   ├── Luke-Bergs-AgusAlvarez-You-chosic.com_.mp3
+│   │   └── ambient.mp3
+│   ├── images/
+│   │   ├── architecture-agent.jpg
+│   │   ├── auth-background.jpg
+│   │   ├── backend-agent.jpg
+│   │   ├── code-review-agent.jpg
+│   │   ├── database-agent.jpg
+│   │   ├── devops-agent.jpg
+│   │   ├── frontend-agent.jpg
+│   │   ├── hero-ai-engineering.jpg
+│   │   ├── pipeline-architecture.jpg
+│   │   ├── pipeline-backend.jpg
+│   │   ├── pipeline-database.jpg
+│   │   ├── pipeline-deployment.jpg
+│   │   ├── pipeline-requirements.jpg
+│   │   ├── pipeline-security.jpg
+│   │   ├── pipeline-testing.jpg
+│   │   ├── project-ai-learning.jpg
+│   │   ├── project-ecommerce.jpg
+│   │   ├── project-task-management.jpg
+│   │   ├── requirement-agent.jpg
+│   │   ├── testing-agent.jpg
+│   │   ├── about/
+│   │   │   ├── ai-avatar.jpg
+│   │   │   ├── card-brain.jpg
+│   │   │   ├── card-pipeline.jpg
+│   │   │   ├── card-rocket.jpg
+│   │   │   ├── centerpiece.jpg
+│   │   │   └── globe.jpg
+│   │   ├── agents/
+│   │   │   ├── agent-01-requirement.jpg
+│   │   │   ├── agent-02-architecture.jpg
+│   │   │   ├── agent-03-frontend.jpg
+│   │   │   ├── agent-04-backend.jpg
+│   │   │   ├── agent-05-database.jpg
+│   │   │   ├── agent-06-testing.jpg
+│   │   │   ├── agent-07-codereview.jpg
+│   │   │   └── agent-08-devops.jpg
+│   │   └── hero/
+│   │       ├── hero-ai-engineer.jpg
+│   │       ├── hero-isometric-dark.jpg
+│   │       ├── hero-isometric.jpg
+│   │       └── hero-robot.png
+│   └── videos/
+│       ├── hero-wave.mp4
+│       └── hero.mp4
+├── scratch/
+│   ├── crop_robot.py
+│   └── crop_robot.swift
+└── src/
+    ├── App.css
+    ├── App.tsx
+    ├── index.css
+    ├── main.tsx
+    ├── assets/
+    │   ├── hero.png
+    │   ├── react.svg
+    │   └── vite.svg
+    ├── components/
+    │   ├── about/
+    │   │   ├── AboutPrincipleCard.tsx
+    │   │   ├── AboutSection.tsx
+    │   │   ├── AboutTrustPanel.tsx
+    │   │   └── AboutVisual.tsx
+    │   ├── agents/
+    │   │   ├── AgentCommandCenter.tsx
+    │   │   └── Agents.tsx
+    │   ├── auth/
+    │   │   └── AuthBackground.tsx
+    │   ├── common/
+    │   │   ├── Badge.tsx
+    │   │   ├── Button.tsx
+    │   │   ├── Container.tsx
+    │   │   ├── GlassCard.tsx
+    │   │   ├── GlowButton.tsx
+    │   │   ├── GradientText.tsx
+    │   │   ├── Heading.tsx
+    │   │   ├── Input.tsx
+    │   │   ├── Loader.tsx
+    │   │   ├── Loading.tsx
+    │   │   ├── Modal.tsx
+    │   │   ├── SectionTitle.tsx
+    │   │   └── Textarea.tsx
+    │   ├── cta/
+    │   │   └── FinalCTA.tsx
+    │   ├── dashboard/
+    │   │   ├── ActivityFeed.tsx
+    │   │   ├── AgentCommandCenter.tsx
+    │   │   ├── Dashboard.tsx
+    │   │   ├── DashboardHeader.tsx
+    │   │   ├── DashboardSettings.tsx
+    │   │   ├── DashboardSidebar.tsx
+    │   │   ├── MobileDashboardMenu.tsx
+    │   │   ├── NewProject.tsx
+    │   │   ├── ProjectOverview.tsx
+    │   │   └── demo.html
+    │   ├── effects/
+    │   │   ├── AnimatedBackground.tsx
+    │   │   ├── Aurora.tsx
+    │   │   ├── CursorGlow.tsx
+    │   │   ├── FloatingOrbs.tsx
+    │   │   ├── Grid.tsx
+    │   │   ├── Noise.tsx
+    │   │   └── Particles.tsx
+    │   ├── features/
+    │   │   ├── Features.tsx
+    │   │   ├── FeaturesSection.tsx
+    │   │   └── ProjectBuilder.tsx
+    │   ├── footer/
+    │   │   └── Footer.tsx
+    │   ├── hero/
+    │   │   ├── AIOrb.tsx
+    │   │   ├── AgentNetwork.tsx
+    │   │   ├── ControlPlane.tsx
+    │   │   ├── Hero.tsx
+    │   │   ├── HeroBackground.tsx
+    │   │   ├── HeroButtons.tsx
+    │   │   ├── HeroCanvas.tsx
+    │   │   ├── HeroContent.tsx
+    │   │   ├── HeroStats.tsx
+    │   │   ├── HeroVideo.tsx
+    │   │   ├── HeroVisual.tsx
+    │   │   └── index.ts
+    │   ├── landing/
+    │   │   ├── HowItWorksPipeline.tsx
+    │   │   └── LandingExperience.tsx
+    │   ├── navbar/
+    │   │   ├── Logo.tsx
+    │   │   ├── MobileMenu.tsx
+    │   │   ├── NavLinks.tsx
+    │   │   ├── Navbar.tsx
+    │   │   ├── ThemeToggle.tsx
+    │   │   └── index.ts
+    │   ├── pricing/
+    │   │   ├── AboutSection.tsx
+    │   │   ├── PricingSection.tsx
+    │   │   └── WorkspaceAccess.tsx
+    │   └── workflow/
+    │       ├── AgentCollaboration.tsx
+    │       ├── RequirementToCode.tsx
+    │       └── Workflow.tsx
+    ├── constants/
+    │   ├── config.ts
+    │   ├── routes.ts
+    │   └── theme.ts
+    ├── hooks/
+    │   ├── useIntroAudio.ts
+    │   ├── useScroll.ts
+    │   ├── useTheme.ts
+    │   └── useWindowSize.ts
+    ├── layouts/
+    │   ├── DashboardShell.tsx
+    │   └── MainLayout.tsx
+    ├── pages/
+    │   ├── About.tsx
+    │   ├── Dashboard.tsx
+    │   ├── Documentation.tsx
+    │   ├── Features.tsx
+    │   ├── Landing.tsx
+    │   ├── Login.tsx
+    │   ├── NotFound.tsx
+    │   ├── Pricing.tsx
+    │   └── Register.tsx
+    ├── routes/
+    │   └── AppRoutes.tsx
+    ├── services/
+    │   ├── agentService.ts
+    │   ├── authService.ts
+    │   ├── projectService.ts
+    │   └── workflowService.ts
+    ├── store/
+    │   └── dashboardStore.ts
+    ├── theme/
+    │   ├── colors.ts
+    │   ├── motion.ts
+    │   ├── shadows.ts
+    │   ├── spacing.ts
+    │   └── typography.ts
+    └── types/
+        ├── agent.ts
+        ├── project.ts
+        ├── user.ts
+        └── workflow.ts
