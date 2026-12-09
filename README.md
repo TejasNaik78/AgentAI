@@ -1,6 +1,6 @@
-# Solaraith
+# AgentAI
 
-Solaraith is a local-first workspace for turning project requirements into versioned software deliverables. Its verified frontend-first workflow can generate an interactive website, compile it, persist the source and preview, and deliver both through the authenticated dashboard.
+AgentAI is a local-first workspace for turning project requirements into versioned software deliverables. Its verified frontend-first workflow can generate an interactive website, compile it, persist the source and preview, and deliver both through the authenticated dashboard.
 
 ## Architecture
 
