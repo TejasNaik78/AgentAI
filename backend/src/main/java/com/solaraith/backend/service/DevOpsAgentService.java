@@ -171,90 +171,20 @@ public class DevOpsAgentService {
             String codeReview
     ) {
         return """
-                Produce a structured DevOps, deployment, CI/CD,
-                observability, and operations strategy. Use only the supplied
-                project description and prerequisite agent outputs. Remain
-                consistent with the architecture, backend, database, testing,
-                and code-review outputs. Do not invent unjustified
-                infrastructure. Distinguish current implementation from
-                recommendations and local development from production.
-                Clearly identify assumptions. Never request or output actual
-                secrets, passwords, tokens, API keys, or credentials; use
-                placeholders for sensitive configuration. Do not claim
-                deployment or infrastructure exists, do not execute commands,
-                and do not modify infrastructure. Provide actionable,
-                non-executing recommendations.
-
-                The current architecture uses Spring AI, the generic
-                AiService abstraction, local Ollama with Llama 3.2,
-                PostgreSQL, Spring Boot, and React + TypeScript + Vite.
-                Preserve this architecture, keep AI provider configuration
-                portable, and address configurable OLLAMA_BASE_URL and
-                OLLAMA_MODEL. Production machines must provide their own
-                Ollama/model runtime when Ollama is selected; do not hard-code
-                localhost, user filesystem paths, credentials, JWT secrets,
-                database passwords, or API keys. Avoid requiring paid AI APIs.
-                Address PostgreSQL/backend/frontend configuration, environment
-                variables, Docker/Docker Compose suitability, health checks,
-                startup dependencies, persistent database and Ollama model
-                storage, resource requirements, portability to another
-                machine/server, and development/production separation.
-
-                Use exactly these sections:
-                1. DevOps Strategy Summary
-                2. Environment Strategy
-                3. Local Development Environment
-                4. Configuration Management
-                5. Secrets Management
-                6. Build Strategy
-                7. Frontend Build and Deployment
-                8. Backend Build and Deployment
-                9. Database Deployment and Migration Strategy
-                10. Containerization Strategy
-                11. Docker / Docker Compose Recommendations
-                12. CI/CD Pipeline Strategy
-                13. Automated Testing in CI
-                14. Deployment Strategy
-                15. Rollback Strategy
-                16. Infrastructure Requirements
-                17. Networking / Service Communication
-                18. Logging and Observability
-                19. Monitoring and Alerting
-                20. Health Checks / Readiness / Liveness
-                21. Security and Operational Hardening
-                22. Backup and Disaster Recovery
-                23. Performance / Scalability Considerations
-                24. Cost / Resource Considerations
-                25. Production Readiness Checklist
-                26. Maintenance / Upgrade Strategy
-                27. Risks / Failure Modes
-                28. Assumptions / Open Questions
-
-                Supplied project description:
-                %s
-
-                Requirement Agent output:
-                %s
-
-                Architecture Agent output:
-                %s
-
-                Frontend Agent output:
-                %s
-
-                Backend Agent output:
-                %s
-
-                Database Agent output:
-                %s
-
-                Testing Agent output:
-                %s
-
-                Code Review Agent output:
-                %s
+                Give local run/build instructions only (max 100 words). No
+                cloud deployment is configured: explicitly say deployment is
+                not performed. Never claim commands were run. Include only
+                required environment variables, safe startup order, and simple
+                verification commands. Use placeholders for secrets. Preserve
+                the existing React/Vite, Spring Boot, and PostgreSQL stack.
+                Requirements: %s
+                Architecture: %s
+                UI: %s
+                Backend: %s
+                Database: %s
+                Validation plan: %s
+                Review: %s
                 """.formatted(
-                        description,
                         requirements,
                         architecture,
                         frontend,

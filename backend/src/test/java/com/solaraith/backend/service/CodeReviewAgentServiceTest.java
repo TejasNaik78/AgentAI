@@ -85,17 +85,13 @@ class CodeReviewAgentServiceTest {
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
         verify(aiService).generate(prompt.capture(), eq(GenerationCapability.CODE_REVIEW));
         String value = prompt.getValue();
-        assertTrue(value.contains(
-                "Users manage software projects and run AI workflows."
-        ));
-        for (TaskStage stage : PREREQUISITES) {
-            assertTrue(value.contains(stage.name().toLowerCase()
-                    + " evidence"));
-        }
-        assertTrue(value.contains("actual saved source excerpts"));
-        assertTrue(value.contains("partial; do not claim to have reviewed files not shown"));
-        assertTrue(value.contains("Do not modify source code"));
-        assertTrue(value.contains("inconsistencies"));
+        assertTrue(value.contains("Requirements:"));
+        assertTrue(value.contains("Architecture:"));
+        assertTrue(value.contains("Test plan:"));
+        assertTrue(value.contains("Inspected source excerpts:"));
+        assertTrue(value.contains("they are partial"));
+        assertTrue(value.contains("Do not modify code"));
+        assertTrue(value.contains("path/evidence"));
 
         ArgumentCaptor<AgentLog> log = ArgumentCaptor.forClass(AgentLog.class);
         verify(agentLogRepository).save(log.capture());
@@ -141,7 +137,7 @@ class CodeReviewAgentServiceTest {
         verify(aiService).generate(prompt.capture(), eq(GenerationCapability.CODE_REVIEW));
         assertTrue(prompt.getValue().length() < 7_500);
         assertTrue(prompt.getValue().contains("[excerpt omitted to keep the review request"));
-        assertTrue(prompt.getValue().contains("under 250 words"));
+        assertTrue(prompt.getValue().contains("at most 100 words"));
     }
 
     @Test

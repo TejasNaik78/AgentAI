@@ -102,25 +102,12 @@ public class RequirementAgentService {
 
     private String buildPrompt(String projectName, String description) {
         return """
-                Analyze this named project and summarize only requirements explicitly present in its description.
-                Keep the answer concise, under 300 words. Do not invent features or repeat input.
-                Return plain text using the exact section headings below; no JSON or code fences.
-
-                Sections:
-                1. Functional Requirements
-                2. Non-Functional Requirements
-                3. Actors / Users
-                4. Core Use Cases and User Stories
-                5. Business Rules / Constraints
-                6. Assumptions
-                7. Acceptance Criteria
-                8. Ambiguities / Missing Information
-                9. Feature Specifications
-
-                Project name: %s
-
-                Supplied project description and user instructions:
-                %s
+                Turn this project idea into concise requirements (max 120 words).
+                Include only: purpose, 3-5 essential features, user roles, and
+                explicit constraints or open questions. Do not invent features.
+                Plain text only, no code fences.
+                Project: %s
+                Idea: %s
                 """.formatted(projectName, description);
     }
 }

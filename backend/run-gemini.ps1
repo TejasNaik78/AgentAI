@@ -41,16 +41,53 @@ if (-not [int]::TryParse($remainingPrompt, [ref]$remaining) -or $remaining -le 0
     throw "Enter the current remaining request count from AI Studio, between 1 and $dailyLimit."
 }
 $env:SOLARAITH_GEMINI_DAILY_REMAINING = [string]$remaining
-$env:SOLARAITH_GEMINI_REQUEST_DELAY_SECONDS = if ($env:GEMINI_REQUEST_DELAY_SECONDS) { $env:GEMINI_REQUEST_DELAY_SECONDS } else { '10' }
-$env:SOLARAITH_REMOTE_MAX_REQUESTS = if ($env:GEMINI_MAX_REQUESTS_PER_SESSION) { $env:GEMINI_MAX_REQUESTS_PER_SESSION } else { '100' }
-$env:SOLARAITH_REMOTE_MAX_TOKENS = if ($env:GEMINI_MAX_TOKENS_PER_SESSION) { $env:GEMINI_MAX_TOKENS_PER_SESSION } else { '1843200' }
+$env:SOLARAITH_GEMINI_REQUEST_DELAY_SECONDS = if ($env:GEMINI_REQUEST_DELAY_SECONDS) { $env:GEMINI_REQUEST_DELAY_SECONDS } else { '4' }
+$env:SOLARAITH_REMOTE_MAX_REQUESTS = if ($env:GEMINI_MAX_REQUESTS_PER_SESSION) { $env:GEMINI_MAX_REQUESTS_PER_SESSION } else { '500' }
+$env:SOLARAITH_REMOTE_MAX_TOKENS = if ($env:GEMINI_MAX_TOKENS_PER_SESSION) { $env:GEMINI_MAX_TOKENS_PER_SESSION } else { '40768000' }
 $env:APP_GENERATION_DEFAULT_PROVIDER = 'openai-compatible'
 $capabilities = @('REQUIREMENTS','ARCHITECTURE','ROUTE_INVENTORY','ENDPOINT_METADATA','FRONTEND','BACKEND','DATABASE','TESTING','CODE_REVIEW','DEVOPS')
 foreach ($capability in $capabilities) { Set-Item -Path "Env:APP_GENERATION_CAPABILITIES_${capability}_PROVIDER" -Value 'openai-compatible' }
 $env:APP_GENERATION_DETERMINISTIC_SCAFFOLDS = 'true'
-$outputTokens = if ($env:GEMINI_MAX_OUTPUT_TOKENS) { $env:GEMINI_MAX_OUTPUT_TOKENS } else { '6144' }
+$outputCeiling = if ($env:GEMINI_MAX_OUTPUT_TOKENS) { $env:GEMINI_MAX_OUTPUT_TOKENS } else { '65536' }
+$parsedOutputCeiling = 0
+if (-not [int]::TryParse($outputCeiling, [ref]$parsedOutputCeiling) -or $parsedOutputCeiling -lt 1 -or $parsedOutputCeiling -gt 65536) {
+    throw 'GEMINI_MAX_OUTPUT_TOKENS must be between 1 and 65536; it is a ceiling for capability-specific limits.'
+}
+$capabilityOutputDefaults = @{
+    REQUIREMENTS = 65536
+    ARCHITECTURE = 65536
+    ROUTE_INVENTORY = 65536
+    ENDPOINT_METADATA = 65536
+    FRONTEND = 512
+    BACKEND = 65536
+    DATABASE = 65536
+    TESTING = 65536
+    CODE_REVIEW = 65536
+    DEVOPS = 65536
+}
 foreach ($capability in $capabilities) {
-    Set-Item -Path "Env:APP_GENERATION_CAPABILITIES_${capability}_MAX_OUTPUT" -Value $outputTokens
+    $specificLimit = [Environment]::GetEnvironmentVariable("GEMINI_${capability}_MAX_OUTPUT_TOKENS")
+    $requestedLimit = if ($specificLimit) { $specificLimit } else { [string]$capabilityOutputDefaults[$capability] }
+    $parsedLimit = 0
+    if (-not [int]::TryParse($requestedLimit, [ref]$parsedLimit) -or $parsedLimit -lt 1) {
+        throw "GEMINI_${capability}_MAX_OUTPUT_TOKENS must be a positive integer."
+    }
+    $effectiveLimit = [Math]::Min($parsedLimit, $parsedOutputCeiling)
+    if ($capability -eq 'FRONTEND') { $effectiveLimit = [Math]::Min($effectiveLimit, 512) }
+    Set-Item -Path "Env:APP_GENERATION_CAPABILITIES_${capability}_MAX_OUTPUT" -Value ([string]$effectiveLimit)
+}
+$frontendOutputLimits = @{
+    APP_GENERATION_FRONTEND_ARTIFACT_MAX_OUTPUT = 512
+    APP_GENERATION_FRONTEND_RETRY_MAX_OUTPUT = 512
+}
+foreach ($setting in $frontendOutputLimits.Keys) {
+    $requestedLimit = [Environment]::GetEnvironmentVariable($setting)
+    if (-not $requestedLimit) { $requestedLimit = [string]$frontendOutputLimits[$setting] }
+    $parsedLimit = 0
+    if (-not [int]::TryParse($requestedLimit, [ref]$parsedLimit) -or $parsedLimit -lt 1) {
+        throw "$setting must be a positive integer."
+    }
+    Set-Item -Path "Env:$setting" -Value ([string][Math]::Min($parsedLimit, $parsedOutputCeiling))
 }
 $env:PORT = if ($env:SERVER_PORT) { $env:SERVER_PORT } else { '8081' }
 

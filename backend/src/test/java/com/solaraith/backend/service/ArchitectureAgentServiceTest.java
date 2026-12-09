@@ -90,46 +90,11 @@ class ArchitectureAgentServiceTest {
                 String.class
         );
         verify(aiService).generate(promptCaptor.capture(), eq(GenerationCapability.ARCHITECTURE));
-        assertTrue(
-                promptCaptor.getValue().contains(
-                        "1. Functional Requirements\n- Discover internships"
-                )
-        );
-        assertTrue(promptCaptor.getValue().contains(
-                "1. System Architecture / Overall Design"
-        ));
-        assertTrue(promptCaptor.getValue().contains("2. Major Components"));
-        assertTrue(promptCaptor.getValue().contains(
-                "3. Component Responsibilities"
-        ));
-        assertTrue(promptCaptor.getValue().contains(
-                "4. Frontend Architecture"
-        ));
-        assertTrue(promptCaptor.getValue().contains(
-                "5. Backend Architecture"
-        ));
-        assertTrue(promptCaptor.getValue().contains(
-                "6. Database / Data Layer Architecture"
-        ));
-        assertTrue(promptCaptor.getValue().contains(
-                "7. API / Integration Boundaries"
-        ));
-        assertTrue(promptCaptor.getValue().contains(
-                "8. Authentication / Authorization Approach"
-        ));
-        assertTrue(promptCaptor.getValue().contains("9. Data Flow"));
-        assertTrue(promptCaptor.getValue().contains(
-                "10. Deployment / Runtime Considerations"
-        ));
-        assertTrue(promptCaptor.getValue().contains(
-                "11. Technology Choices and Rationale"
-        ));
-        assertTrue(promptCaptor.getValue().contains(
-                "12. Architecture Risks / Trade-offs"
-        ));
-        assertTrue(promptCaptor.getValue().contains(
-                "13. Assumptions / Open Questions"
-        ));
+        assertTrue(promptCaptor.getValue().contains("Discover internships"));
+        assertTrue(promptCaptor.getValue().contains("API base path: /api"));
+        assertTrue(promptCaptor.getValue().contains("Backend origin: http://localhost:8080"));
+        assertTrue(promptCaptor.getValue().contains("component/data-flow summary"));
+        assertTrue(promptCaptor.getValue().contains("at most 160 words"));
 
         ArgumentCaptor<AgentLog> logCaptor = ArgumentCaptor.forClass(
                 AgentLog.class

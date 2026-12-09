@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -126,6 +127,48 @@ class OpenAiCompatibleGenerationProviderTest {
 
         assertEquals(400, failure.httpStatus());
         assertEquals("HTTP_400", failure.category());
+    }
+
+    @Test
+    void reportsWhichConfiguredTokenLimitWasExceededWithoutPoisoningTheSession() {
+        var environment = freeTierEnvironment();
+        var limits = new RemoteGenerationLimits(environment, () -> 0L, ignored -> {});
+        var responseCount = new AtomicInteger();
+        var provider = new OpenAiCompatibleGenerationProvider(environment, limits, new ObjectMapper(), request -> {
+            if (responseCount.getAndIncrement() == 0) {
+                return httpResponse(200, """
+                        {"model":"gemini-3.5-flash-lite","choices":[{"message":{"content":"partial"},"finish_reason":"length"}],"usage":{"prompt_tokens":10,"completion_tokens":129}}
+                        """);
+            }
+            return httpResponse(200, """
+                    {"model":"gemini-3.5-flash-lite","choices":[{"message":{"content":"complete"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":4}}
+                    """);
+        });
+        var request = request(null);
+        var projectId = UUID.randomUUID();
+        var workflowId = UUID.randomUUID();
+
+        var failure = assertThrows(AiService.GenerationFailure.class, () ->
+                limits.withinWorkflow(projectId, workflowId, true, () -> {
+                    try {
+                        provider.generate(request);
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(exception);
+                    }
+                }));
+
+        assertEquals("BUDGET", failure.category());
+        assertEquals(200, failure.httpStatus());
+        assertTrue(failure.getMessage().contains("output usage 129 tokens above the configured output limit of 128"));
+        assertDoesNotThrow(() -> limits.withinWorkflow(projectId, workflowId, true, () -> {
+            try {
+                assertEquals("complete", provider.generate(request).content());
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(exception);
+            }
+        }));
     }
 
     @Test

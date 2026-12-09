@@ -1,4 +1,5 @@
 import { getToken } from "./authService";
+import { API_BASE_URL } from "../constants/config";
 
 import type {
   TaskStatus as WorkflowTaskStatus,
@@ -7,9 +8,6 @@ import type {
   WorkflowTask,
   AiGenerationActivity,
 } from "../types/workflow";
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8080/api";
 
 function getHeaders(): HeadersInit {
   const token = getToken();

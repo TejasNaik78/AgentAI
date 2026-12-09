@@ -69,16 +69,10 @@ class RequirementAgentServiceTest {
         verify(aiService).generate(argThat(prompt ->
                 prompt.contains(project.getName())
                         && prompt.contains(project.getDescription())
-                        && prompt.contains("1. Functional Requirements")
-                        && prompt.contains("2. Non-Functional Requirements")
-                        && prompt.contains("3. Actors / Users")
-                        && prompt.contains("4. Core Use Cases")
-                        && prompt.contains("5. Business Rules / Constraints")
-                        && prompt.contains("6. Assumptions")
-                        && prompt.contains("7. Acceptance Criteria")
-                        && prompt.contains(
-                                "8. Ambiguities / Missing Information"
-                        )
+                        && prompt.contains("3-5 essential features")
+                        && prompt.contains("user roles")
+                        && prompt.contains("open questions")
+                        && prompt.contains("max 120 words")
         ), eq(GenerationCapability.REQUIREMENTS));
         ArgumentCaptor<AgentLog> logCaptor = ArgumentCaptor.forClass(
                 AgentLog.class

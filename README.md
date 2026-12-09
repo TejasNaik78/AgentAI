@@ -45,7 +45,7 @@ cd backend
 mvn spring-boot:run
 ```
 
-Open the dashboard at `http://localhost:5173`. The local API defaults to `http://localhost:8080/api`. The frontend supports `VITE_API_BASE_URL` as a local override.
+Open the dashboard at the Vite URL shown in the terminal (usually `http://localhost:5173`). The frontend uses the same-origin `/api` path, which Vite proxies to the backend at `http://127.0.0.1:8081`; set `VITE_API_BASE_URL` only when using a different API origin.
 
 ## Generate and preview a website
 

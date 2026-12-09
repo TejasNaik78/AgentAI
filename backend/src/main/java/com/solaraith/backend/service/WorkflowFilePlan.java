@@ -25,17 +25,12 @@ final class WorkflowFilePlan {
                     new PlannedFile("frontend/src/api.ts", "This artifact is generated deterministically by the server from the application contract. "
                             + "The generated client uses native browser fetch, contract-defined routes and authentication, handles HTTP and empty responses, "
                             + "and exports the contract operation IDs. Do not generate project-specific endpoints or credentials."),
-                    new PlannedFile("frontend/src/App.tsx", "Return TypeScript React source only. Implement the actual project-specific pages, forms, and workflows "
-                            + "from the requirements and application contract. Use functional components and React hooks as needed. Import only React and "
-                            + "declared functions from `./api`; do not import other local files or packages. Use API functions by their exported names. "
-                            + "Use their actual signatures from the supplied api.ts; invoke requests inside handlers rather than passing API functions "
-                            + "directly as React event callbacks. "
-                            + "Export `function App()` as the default component. Do not emit placeholders, TODOs, HTML documents, or prose."),
+                    new PlannedFile("frontend/src/App.tsx", "Generated deterministically from the compact Frontend UI specification and the actual API client. "
+                            + "Gemini provides labels and page organization only; it never writes React source."),
                     new PlannedFile("frontend/src/main.tsx", "Return a short, complete TypeScript React entry point only, never HTML. Import React, "
                             + "`createRoot` from `react-dom/client`, the default App from `./App`, and `./styles.css`. Find `#root`, fail clearly if absent, "
                             + "and mount `<App />` with `createRoot`. Use no other imports."),
-                    new PlannedFile("frontend/src/styles.css", "Return raw CSS only. Style the selectors used by App responsively. Do not include `<style>` tags, "
-                            + "HTML, Markdown fences, external imports, or prose.")
+                    new PlannedFile("frontend/src/styles.css", "Generated from the reusable responsive Solaraith frontend template; no model-generated CSS.")
             );
             case BACKEND -> List.of(
                     new PlannedFile("backend/pom.xml", "Write one Maven XML document. Use the org.springframework.boot spring-boot-starter-parent "

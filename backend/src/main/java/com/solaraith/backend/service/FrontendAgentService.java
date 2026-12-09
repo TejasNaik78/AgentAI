@@ -138,36 +138,16 @@ public class FrontendAgentService {
 
     private String buildPrompt(String description, String architecture) {
         return """
-                Produce a structured frontend implementation/design plan.
-                Use only the supplied project description and Architecture
-                Agent output. Do not invent project-specific facts. Clearly
-                label assumptions and open questions. Remain consistent with
-                the Architecture Agent output. Produce implementation-oriented
-                frontend guidance. Do not write actual source files or code
-                unless the existing agent architecture specifically requires
-                it.
-
-                Use exactly these sections:
-                1. Frontend Architecture / Overall UI Structure
-                2. Page / Screen Structure
-                3. Component Hierarchy
-                4. Component Responsibilities
-                5. User Interaction Flows
-                6. State Management
-                7. API Integration Requirements
-                8. Authentication / Authorization UI Considerations
-                9. Form / Validation Requirements
-                10. Loading / Error / Empty States
-                11. Responsive Design Considerations
-                12. Accessibility Considerations
-                13. Technology / Implementation Recommendations
-                14. Assumptions / Open Questions
-
-                Supplied project description:
-                %s
-
-                Architecture Agent output:
-                %s
+                Return one compact JSON object only, no markdown or code.
+                Shape: {"title":"short product title","subtitle":"one sentence",
+                "navigation":["Overview","Records","Activity"],
+                "features":["short user-facing capability"],
+                "theme":{"accent":"#6d5dfc"}}.
+                Use at most 3 navigation items and 4 features. Use only the project
+                idea and architecture below. Do not output source code, endpoints,
+                dependencies, explanations, or invented capabilities.
+                Idea: %s
+                Architecture: %s
                 """.formatted(description, architecture);
     }
 }

@@ -90,6 +90,28 @@ class AiServiceTest {
     }
 
     @Test
+    void frontendGetsShortPlanAndLargerArtifactOutputBudgets() {
+        var environment = new MockEnvironment()
+                .withProperty("app.generation.capabilities.frontend.provider", "openai-compatible")
+                .withProperty("app.generation.capabilities.frontend.model", "gemini-3.5-flash-lite")
+                .withProperty("app.generation.capabilities.frontend.max-output", "700")
+                .withProperty("app.generation.capabilities.frontend.artifact-max-output", "4600")
+                .withProperty("app.generation.capabilities.frontend.artifact-retry-max-output", "65536")
+                .withProperty("app.generation.capabilities.frontend.context", "8192");
+        GenerationProvider provider = new GenerationProvider() {
+            @Override public String id() { return "openai-compatible"; }
+            @Override public Response generate(Request request) { return null; }
+        };
+        var service = new AiService(provider, provider, "llama3.2", environment);
+
+        assertEquals(700, service.inference(GenerationCapability.FRONTEND, false).maxOutput());
+        assertEquals(4600, service.artifactInference(GenerationCapability.FRONTEND,
+                "frontend/src/App.tsx").maxOutput());
+        assertEquals(65536, service.artifactInference(GenerationCapability.FRONTEND,
+                "frontend/src/App.tsx", true).maxOutput());
+    }
+
+    @Test
     void recordsRealProviderStatusAndOnlyProviderReportedTokenUsage() {
         GenerationProvider provider = new GenerationProvider() {
             @Override public String id() { return "openai-compatible"; }

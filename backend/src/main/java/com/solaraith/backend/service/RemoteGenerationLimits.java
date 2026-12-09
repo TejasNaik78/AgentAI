@@ -18,8 +18,8 @@ class RemoteGenerationLimits {
     // Contract units create child virtual threads. They inherit the same execution and budget.
     private final InheritableThreadLocal<Execution> current = new InheritableThreadLocal<>();
     private final Map<Scope, Usage> reservations = new HashMap<>();
-    // Keep below the free-tier RPM ceiling with comfortable headroom.
-    private static final long MIN_GEMINI_PACING_NANOS = TimeUnit.SECONDS.toNanos(10);
+    // Gemini 3.5 Flash-Lite is limited to 15 RPM on this project; pace at most 15 requests/minute.
+    private static final long MIN_GEMINI_PACING_NANOS = TimeUnit.SECONDS.toNanos(4);
     private static final long BASE_UNAVAILABLE_BACKOFF_NANOS = TimeUnit.SECONDS.toNanos(10);
     private static final long MAX_UNAVAILABLE_BACKOFF_NANOS = TimeUnit.MINUTES.toNanos(2);
     private final Environment environment;
@@ -91,7 +91,7 @@ class RemoteGenerationLimits {
             int daily = positiveInt("gemini-daily-limit");
             int remaining = positiveInt("gemini-daily-remaining");
             if (remaining > daily) throw rejection("CONFIGURATION", "Gemini remaining quota exceeds the confirmed daily limit.");
-            if (context > 16_000 || output > 8_192) {
+            if (context > 16_000 || output > 65_536) {
                 throw rejection("CONFIGURATION", "Gemini free-tier per-request token limit exceeded.");
             }
             int configuredRequestCap = maxRequests;

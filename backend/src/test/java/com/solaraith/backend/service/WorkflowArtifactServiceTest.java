@@ -85,7 +85,9 @@ class WorkflowArtifactServiceTest {
     private static final String PACKAGE = """
             {"name":"event-management","private":true,"type":"module",
              "scripts":{"dev":"vite","build":"vite build"},
-             "dependencies":{"react":"19","react-dom":"19"},"devDependencies":{"vite":"6"}}
+             "dependencies":{"react":"^19.2.8","react-dom":"^19.2.8"},
+             "devDependencies":{"@types/react":"^19.2.17","@types/react-dom":"^19.2.3",
+             "typescript":"~6.0.2","vite":"^8.2.0"}}
             """;
     private static final String HTML = """
             <!doctype html><html><head><title>Application</title></head><body>
@@ -162,27 +164,47 @@ class WorkflowArtifactServiceTest {
         verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/main.tsx"));
         verify(checkpoints).save(eq(run.getId()), eq(TaskStage.FRONTEND), eq("frontend/src/main.tsx"),
                 anyString(), eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
-        verify(checkpoints, times(2)).save(eq(run.getId()), eq(TaskStage.FRONTEND),
-                org.mockito.ArgumentMatchers.argThat(path -> List.of("frontend/src/App.tsx",
-                        "frontend/src/styles.css").contains(path)),
-                anyString(), anyString());
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/styles.css"));
+        verify(checkpoints).save(eq(run.getId()), eq(TaskStage.FRONTEND), eq("frontend/src/App.tsx"),
+                anyString(), eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
+        verify(checkpoints).save(eq(run.getId()), eq(TaskStage.FRONTEND), eq("frontend/src/styles.css"),
+                anyString(), eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
     }
 
     @Test
-    void retriesTruncatedResponseAndKeepsCommittedPackageIfLaterFileFails() throws Exception {
+    void createsFrontendAppAndStylesFromTemplatesWithoutSourceGenerationCalls() throws Exception {
         var task = task();
         var id = task.getWorkflowRun().getId();
-        when(ai.generateArtifact(anyString(), anyMap(), eq(PACKAGE_PATH)))
-                .thenReturn(generated("{\"scripts\":"), generated(PACKAGE));
-        when(ai.generateArtifact(anyString(), isNull(), eq(HTML_PATH)))
-                .thenReturn(generated(""), generated(""));
+        service.generate(task, "{\"title\":\"Events\",\"navigation\":[\"Overview\"],\"features\":[\"Register\"]}");
 
-        assertThrows(IllegalStateException.class, () -> service.generate(task, "Frontend report"));
+        verify(ai, never()).generateArtifact(anyString(), anyMap(), eq(PACKAGE_PATH));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq(HTML_PATH));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/styles.css"));
+        verify(checkpoints).save(eq(id), eq(TaskStage.FRONTEND), eq(PACKAGE_PATH),
+                org.mockito.ArgumentMatchers.argThat(content -> content.contains("\"react\": \"^19.2.8\"")
+                        && content.contains("\"vite\": \"^8.2.0\"")),
+                eq(GeneratedFile.GenerationSource.DETERMINISTIC));
+        verify(checkpoints).save(eq(id), eq(TaskStage.FRONTEND), eq(HTML_PATH),
+                org.mockito.ArgumentMatchers.argThat(content -> content.contains("id=\"root\"")
+                        && content.contains("/src/main.tsx")),
+                eq(GeneratedFile.GenerationSource.DETERMINISTIC));
+        verify(checkpoints).save(eq(id), eq(TaskStage.FRONTEND), eq("frontend/src/App.tsx"),
+                org.mockito.ArgumentMatchers.argThat(content -> content.contains("import * as api")
+                        && content.contains("Events")), eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
+    }
 
-        verify(ai).generateArtifact(contains("Previous attempt failed [VALIDATION]"), anyMap(), eq(PACKAGE_PATH));
-        verify(ai, times(2)).generateArtifact(anyString(), isNull(), eq(HTML_PATH));
-        verify(checkpoints).save(id, TaskStage.FRONTEND, PACKAGE_PATH, PACKAGE);
-        verify(checkpoints, never()).save(eq(id), eq(TaskStage.FRONTEND), eq(HTML_PATH), anyString());
+    @Test
+    void doesNotSendAppSourceToModelEvenWhenItWouldBeTruncated() {
+        var task = task();
+        AiService.ArtifactResult truncated = new AiService.ArtifactResult(
+                APP.substring(0, APP.length() / 2), "gemini-3.5-flash-lite", 300, 4600, "length", 1000L);
+        service.generate(task, "Frontend report");
+
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
+        verify(checkpoints).save(eq(task.getWorkflowRun().getId()), eq(TaskStage.FRONTEND),
+                eq("frontend/src/App.tsx"), anyString(), eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
     }
 
     @Test
@@ -229,17 +251,20 @@ class WorkflowArtifactServiceTest {
     }
 
     @Test
-    void rejectsModelSuppliedPathsAndInvalidNestedJson() {
+    void usesValidatedDeterministicFrontendManifestAndHtmlShell() {
         var task = task();
-        when(ai.generateArtifact(anyString(), anyMap(), eq(PACKAGE_PATH)))
-                .thenReturn(generated("{\"path\":\"../other\",\"content\":\"{}\"}"),
-                        generated("{\"content\":\"scripts: missing braces\"}"));
+        when(ai.generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"))).thenReturn(generated(APP));
+        when(ai.generateArtifact(anyString(), isNull(), eq("frontend/src/styles.css")))
+                .thenReturn(generated("body { margin: 0; }"));
 
-        assertThrows(IllegalStateException.class, () -> service.generate(task, "Frontend report"));
+        service.generate(task, "Frontend report");
 
-        verify(ai, times(2)).generateArtifact(anyString(), anyMap(), eq(PACKAGE_PATH));
-        verify(checkpoints, never()).save(eq(task.getWorkflowRun().getId()), eq(TaskStage.FRONTEND),
-                eq(PACKAGE_PATH), anyString());
+        verify(ai, never()).generateArtifact(anyString(), anyMap(), eq(PACKAGE_PATH));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq(HTML_PATH));
+        verify(checkpoints).save(eq(task.getWorkflowRun().getId()), eq(TaskStage.FRONTEND), eq(PACKAGE_PATH),
+                anyString(), eq(GeneratedFile.GenerationSource.DETERMINISTIC));
+        verify(checkpoints).save(eq(task.getWorkflowRun().getId()), eq(TaskStage.FRONTEND), eq(HTML_PATH),
+                anyString(), eq(GeneratedFile.GenerationSource.DETERMINISTIC));
     }
     @Test
     void rejectsNonJavaEntryPointThenSavesOnlyAValidJavaRevision() {
@@ -279,7 +304,7 @@ class WorkflowArtifactServiceTest {
     }
 
     @Test
-    void repairsUndeclaredBrowserImportAndRejectsUnplannedReactComponents() {
+    void replacesLegacyApiClientAndBuildsAppFromItsContract() {
         var task = task();
         var run = task.getWorkflowRun();
         String api = "frontend/src/api.ts";
@@ -289,27 +314,46 @@ class WorkflowArtifactServiceTest {
                 new GeneratedFile(run.getProject(), PACKAGE_PATH, "json", PACKAGE, 1),
                 new GeneratedFile(run.getProject(), HTML_PATH, "html", HTML, 1),
                 new GeneratedFile(run.getProject(), api, "ts", old, 1)));
-        String app = "frontend/src/App.tsx";
-        when(ai.generateArtifact(anyString(), isNull(), eq(app))).thenReturn(
-                generated("""
-                import { getEvents } from './api';
-                import Missing from './components/EventList';
-                export default function App(){ return <Missing />; }
-                """),
-                generated("""
-                import { getEvents } from './api';
-                import Missing from './components/EventList';
-                export default function App(){ return <Missing />; }
-                """));
-
-        assertThrows(IllegalStateException.class, () -> service.generate(task, "Frontend report"));
+        service.generate(task, "Frontend report");
 
         verify(checkpoints).replaceInvalid(eq(run.getId()), eq(TaskStage.FRONTEND), eq(api),
                 anyString(), eq(old), eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
-        verify(ai).generateArtifact(contains("Previous attempt failed [VALIDATION]: Unexpected import ./components/EventList"),
-                isNull(), eq(app));
-        verify(checkpoints, never()).save(eq(run.getId()), eq(TaskStage.FRONTEND), eq(app),
-                anyString(), anyString());
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
+        verify(checkpoints).save(eq(run.getId()), eq(TaskStage.FRONTEND), eq("frontend/src/App.tsx"),
+                org.mockito.ArgumentMatchers.argThat(content -> content.contains("import * as api")
+                        && !content.contains("Missing")), eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
+    }
+
+    @Test
+    void frontendTemplateDoesNotConsumeProviderBudgetForSourceFiles() {
+        var task = task();
+        var failure = new AiService.GenerationFailure("openai-compatible", "BUDGET",
+                "Provider reported output usage 4601 tokens above the configured output limit of 4600.", 200);
+        service.generate(task, "Frontend report");
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/styles.css"));
+    }
+
+    @Test
+    void frontendTemplateDoesNotRetryTransientFailuresForSourceFiles() {
+        var task = task();
+        service.generate(task, "Frontend report");
+
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/styles.css"));
+    }
+
+    @Test
+    void generatesAppUsingOnlyTheContractDrivenApiNamespace() {
+        var task = task();
+        service.generate(task, "Frontend report");
+
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
+        verify(checkpoints).save(eq(task.getWorkflowRun().getId()), eq(TaskStage.FRONTEND),
+                eq("frontend/src/App.tsx"), org.mockito.ArgumentMatchers.argThat(content ->
+                        content.contains("import * as api") && content.contains("getEvents")
+                                && !content.contains("removeFromCart")),
+                eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
     }
 
     @Test
@@ -340,10 +384,11 @@ class WorkflowArtifactServiceTest {
         verify(ai, never()).generateArtifact(anyString(), isNull(), eq(HTML_PATH));
         verify(checkpoints).replaceInvalid(eq(run.getId()), eq(TaskStage.FRONTEND), eq("frontend/src/api.ts"),
                 anyString(), eq(old), eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
-        verify(ai).generateArtifact(contains("upstream artifact that has changed"), isNull(),
-                eq("frontend/src/App.tsx"));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
+        var appReplacement = ArgumentCaptor.forClass(String.class);
         verify(checkpoints).replaceInvalid(eq(run.getId()), eq(TaskStage.FRONTEND), eq("frontend/src/App.tsx"),
-                eq(APP.strip()), eq(APP), anyString());
+                appReplacement.capture(), anyString(), org.mockito.ArgumentMatchers.any(GeneratedFile.GenerationSource.class), anyString());
+        assertTrue(appReplacement.getValue().contains("import * as api"));
         var staleDiagnostic = ArgumentCaptor.forClass(WorkflowArtifactCheckpoint.FailureDiagnostic.class);
         verify(checkpoints).recordFailure(eq(run.getId()), eq(TaskStage.FRONTEND), staleDiagnostic.capture());
         assertEquals("STALE_CHECKPOINT", staleDiagnostic.getValue().category());
@@ -400,15 +445,17 @@ class WorkflowArtifactServiceTest {
     }
 
     @Test
-    void rejectsStyleTagsInCss() {
+    void replacesStyleTagsWithSafeTemplateCss() {
         var task = task();
         stubFrontendFiles("<style>body { color: black; }</style>");
 
-        var failure = assertThrows(IllegalStateException.class,
-                () -> service.generate(task, "Frontend report"));
+        service.generate(task, "Frontend report");
 
-        assertTrue(failure.getMessage().contains("styles.css must contain raw CSS"));
-        verify(ai, times(2)).generateArtifact(anyString(), isNull(), eq("frontend/src/styles.css"));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/styles.css"));
+        verify(checkpoints).save(eq(task.getWorkflowRun().getId()), eq(TaskStage.FRONTEND),
+                eq("frontend/src/styles.css"), org.mockito.ArgumentMatchers.argThat(content ->
+                        !content.contains("<style>") && content.contains("@media")),
+                eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
     }
 
     @Test
@@ -440,15 +487,15 @@ class WorkflowArtifactServiceTest {
 
         service.generate(task, "Frontend report");
 
-        var appPrompt = ArgumentCaptor.forClass(String.class);
-        verify(ai).generateArtifact(appPrompt.capture(), isNull(), eq("frontend/src/App.tsx"));
-        assertTrue(appPrompt.getValue().contains(apiClientGenerator.generate(CONTRACT)));
+        verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/App.tsx"));
         verify(ai, never()).generateArtifact(anyString(), isNull(), eq("frontend/src/api.ts"));
         verify(checkpoints).save(eq(task.getWorkflowRun().getId()), eq(TaskStage.FRONTEND),
                 eq("frontend/src/api.ts"), anyString(), eq(GeneratedFile.GenerationSource.DETERMINISTIC),
                 anyString());
         verify(checkpoints).save(eq(task.getWorkflowRun().getId()), eq(TaskStage.FRONTEND),
-                eq("frontend/src/App.tsx"), eq(APP.strip()), anyString());
+                eq("frontend/src/App.tsx"), org.mockito.ArgumentMatchers.argThat(content ->
+                        content.contains("import * as api") && content.contains("getEvents")),
+                eq(GeneratedFile.GenerationSource.DETERMINISTIC), anyString());
     }
 
     @Test

@@ -82,6 +82,23 @@ class RemoteGenerationConsentTest {
     }
 
     @Test
+    void acceptsGeminiModelsMaximumOutputTokenLimitWhenSessionBudgetAllowsIt() throws Exception {
+        var environment = freeTierEnvironment()
+                .withProperty(ROOT + "max-tokens", "1843200")
+                .withProperty(ROOT + "max-estimated-cost-usd", "0")
+                .withProperty(ROOT + "input-usd-per-million-tokens", "0")
+                .withProperty(ROOT + "output-usd-per-million-tokens", "0");
+        var limits = new RemoteGenerationLimits(environment, () -> 0L, ignored -> {});
+        var maximumOutputRequest = new GenerationProvider.Request(GenerationCapability.FRONTEND,
+                "frontend/src/App.tsx", "short prompt",
+                null, new AiService.Inference("gemini-3.5-flash-lite", 8192, 65536,
+                        null, Duration.ofSeconds(5), "openai-compatible"));
+
+        assertDoesNotThrow(() -> limits.withinWorkflow(UUID.randomUUID(), UUID.randomUUID(), true,
+                () -> reserve(limits, maximumOutputRequest)));
+    }
+
+    @Test
     void reportsWhenTheReservedTokenBudgetIsTheLimitThatWasReached() {
         var environment = freeTierEnvironment()
                 .withProperty(ROOT + "max-tokens", "100")

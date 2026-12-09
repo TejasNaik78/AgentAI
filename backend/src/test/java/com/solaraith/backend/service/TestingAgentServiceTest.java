@@ -91,29 +91,14 @@ class TestingAgentServiceTest {
         assertTrue(value.contains("Dashboard UI."));
         assertTrue(value.contains("Project APIs."));
         assertTrue(value.contains("Project tables."));
+        String normalized = value.replaceAll("\\s+", " ").toLowerCase();
         List<String> sections = List.of(
-                "1. Testing Strategy / Overall Approach",
-                "2. Unit Testing Strategy",
-                "3. Integration Testing Strategy",
-                "4. API / Backend Testing",
-                "5. Frontend Testing",
-                "6. Database Testing",
-                "7. Authentication / Authorization Testing",
-                "8. Validation and Error-Handling Tests",
-                "9. Workflow / Agent Execution Testing",
-                "10. Positive Test Scenarios",
-                "11. Negative Test Scenarios",
-                "12. Edge Cases",
-                "13. Regression Testing",
-                "14. Performance / Load Testing Considerations",
-                "15. Security Testing Considerations",
-                "16. Test Data Strategy",
-                "17. Test Environment Requirements",
-                "18. Automation / CI Testing Strategy",
-                "19. Acceptance / Release Criteria",
-                "20. Assumptions / Open Questions"
+                "short validation plan (max 100 words)",
+                "frontend build, api, database, and input checks",
+                "plan, not executed results",
+                "use isolated test data"
         );
-        sections.forEach(section -> assertTrue(value.contains(section)));
+        sections.forEach(section -> assertTrue(normalized.contains(section)));
 
         ArgumentCaptor<AgentLog> log = ArgumentCaptor.forClass(AgentLog.class);
         verify(agentLogRepository).save(log.capture());

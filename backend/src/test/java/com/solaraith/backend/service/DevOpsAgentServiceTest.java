@@ -83,23 +83,11 @@ class DevOpsAgentServiceTest {
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
         verify(aiService).generate(prompt.capture(), eq(GenerationCapability.DEVOPS));
         String value = prompt.getValue();
-        assertTrue(value.contains(
-                "Users manage software projects and run AI workflows."
-        ));
-        for (TaskStage stage : PREREQUISITES) {
-            assertTrue(value.contains(stage.name().toLowerCase()
-                    + " evidence"));
-        }
-        for (int i = 1; i <= 28; i++) {
-            assertTrue(value.contains(i + "."));
-        }
-        assertTrue(value.contains("OLLAMA_BASE_URL"));
-        assertTrue(value.contains("OLLAMA_MODEL"));
-        assertTrue(value.contains("Never request or output actual"));
-        assertTrue(value.contains("execute commands"));
-        assertTrue(value.contains("Do not claim"));
-        assertTrue(value.contains("localhost"));
-        assertTrue(value.contains("paid AI APIs"));
+        assertTrue(value.contains("local run/build instructions only"));
+        assertTrue(value.replaceAll("\\s+", " ").contains("deployment is not performed"));
+        assertTrue(value.contains("Never claim commands were run"));
+        assertTrue(value.contains("placeholders for secrets"));
+        assertTrue(value.contains("React/Vite, Spring Boot, and PostgreSQL"));
 
         ArgumentCaptor<AgentLog> log = ArgumentCaptor.forClass(AgentLog.class);
         verify(agentLogRepository).save(log.capture());

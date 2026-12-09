@@ -176,50 +176,22 @@ public class TestingAgentService {
             String database
     ) {
         String prompt = """
-                Produce a concise testing plan, maximum 220 words. Use only
-                facts in these inputs; do not repeat documents or invent
-                features. Cover only relevant unit, integration, API, UI,
-                database, security, and edge-case checks. Tests must use
-                isolated test data and must not modify production data.
-
-                Use exactly these sections:
-                1. Testing Strategy / Overall Approach
-                2. Unit Testing Strategy
-                3. Integration Testing Strategy
-                4. API / Backend Testing
-                5. Frontend Testing
-                6. Database Testing
-                7. Authentication / Authorization Testing
-                8. Validation and Error-Handling Tests
-                9. Workflow / Agent Execution Testing
-                10. Positive Test Scenarios
-                11. Negative Test Scenarios
-                12. Edge Cases
-                13. Regression Testing
-                14. Performance / Load Testing Considerations
-                15. Security Testing Considerations
-                16. Test Data Strategy
-                17. Test Environment Requirements
-                18. Automation / CI Testing Strategy
-                19. Acceptance / Release Criteria
-                20. Assumptions / Open Questions
-
-                Supplied project description:
+                Give a short validation plan (max 100 words) for this project.
+                List only relevant frontend build, API, database, and input
+                checks. State clearly this is a plan, not executed results.
+                Use isolated test data; never claim a check passed unless
+                actually run. No invented requirements.
+                Project idea:
                 %s
-
-                Requirement Agent output:
+                Requirements:
                 %s
-
-                Architecture Agent output:
+                Architecture:
                 %s
-
-                Frontend Agent output:
+                UI plan:
                 %s
-
-                Backend Agent output:
+                Backend:
                 %s
-
-                Database Agent output:
+                Database:
                 %s
                 """.formatted(
                         excerpt(description, 300),

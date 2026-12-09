@@ -58,6 +58,7 @@ public class WorkflowArtifactService {
     private static final Logger LOG = LoggerFactory.getLogger(WorkflowArtifactService.class);
     private static final int MAX_ATTEMPTS = 2;
     private static final int MAX_CONTRACT_ATTEMPTS = 5;
+    private static final int MAX_TRANSIENT_PROVIDER_ATTEMPTS = 4;
     private static final int MAX_CONTENT_CHARS = 32_000;
     private static final int CONTEXT_BUDGET = 4_000;
     private static final Pattern PATH = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*");
@@ -424,6 +425,51 @@ public class WorkflowArtifactService {
             String contract,
             String previousFailure
     ) {
+        if (file.path().equals("frontend/src/App.tsx")) {
+            String content = new FrontendTemplateGenerator(mapper).app(
+                    task.getWorkflowRun().getProject().getName(), requirements, report,
+                    existing.get("frontend/src/api.ts"));
+            return new GeneratedArtifact(content, null, GeneratedFile.GenerationSource.DETERMINISTIC);
+        }
+        if (file.path().equals("frontend/src/styles.css")) {
+            return new GeneratedArtifact(new FrontendTemplateGenerator(mapper).styles(), null,
+                    GeneratedFile.GenerationSource.DETERMINISTIC);
+        }
+        if (file.path().equals("frontend/package.json")) {
+            String content = """
+                    {
+                      "name": "generated-frontend",
+                      "private": true,
+                      "type": "module",
+                      "scripts": { "dev": "vite", "build": "vite build" },
+                      "dependencies": { "react": "^19.2.8", "react-dom": "^19.2.8" },
+                      "devDependencies": {
+                        "@types/react": "^19.2.17",
+                        "@types/react-dom": "^19.2.3",
+                        "typescript": "~6.0.2",
+                        "vite": "^8.2.0"
+                      }
+                    }
+                    """;
+            return new GeneratedArtifact(content, null, GeneratedFile.GenerationSource.DETERMINISTIC);
+        }
+        if (file.path().equals("frontend/index.html")) {
+            String content = """
+                    <!doctype html>
+                    <html lang="en">
+                      <head>
+                        <meta charset="UTF-8" />
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                        <title>Generated Project</title>
+                      </head>
+                      <body>
+                        <div id="root"></div>
+                        <script type="module" src="/src/main.tsx"></script>
+                      </body>
+                    </html>
+                    """;
+            return new GeneratedArtifact(content, null, GeneratedFile.GenerationSource.DETERMINISTIC);
+        }
         if (file.path().equals("frontend/src/main.tsx")) {
             String content = """
                     import { createRoot } from "react-dom/client";
@@ -484,6 +530,7 @@ public class WorkflowArtifactService {
         String stageContext = contractFile
                 ? excerpt(existing.get("docs/requirements.md"), 6000) + "\n" + excerpt(report, 6000)
                 : excerpt(report, 700);
+        String guidance = file.instruction();
         List<String> stagePaths = WorkflowFilePlan.files(stage).stream().map(PlannedFile::path).toList();
         String prompt = """
                 Implement file %s. The server assigns its path. Output the complete file only.
@@ -495,7 +542,7 @@ public class WorkflowArtifactService {
                 Required context:
                 %s
                 Use only the dependencies and paths listed above. Keep it concise, do not invent features, and use placeholders for secrets.
-                """.formatted(file.path(), file.instruction(), format, excerpt(requirements, 1200),
+                """.formatted(file.path(), guidance, format, excerpt(requirements, 1200),
                         stageContext, stagePaths, contractFile ? "" : context(file.path(), stage, existing, contract));
         String lastCategory = "GENERATION";
         String lastReason = "No complete response was returned.";
@@ -504,12 +551,30 @@ public class WorkflowArtifactService {
             long started = System.nanoTime();
             AiService.ArtifactResult generation;
             try {
-                generation = aiService.generateArtifact(prompt + feedback, schema, file.path());
+                boolean retryTruncatedFrontend = stage == TaskStage.FRONTEND
+                        && file.path().equals("frontend/src/App.tsx")
+                        && lastCategory.equals("TRUNCATED") && attempt > 1;
+                generation = retryTruncatedFrontend
+                        ? aiService.generateArtifact(prompt + feedback, schema, file.path(), true)
+                        : aiService.generateArtifact(prompt + feedback, schema, file.path());
             } catch (IllegalArgumentException exception) {
                 lastCategory = "GENERATION_INPUT";
                 lastReason = WorkflowArtifactCheckpoint.sanitizeReason(exception.getMessage());
                 recordFailure(task, file.path(), lastCategory, lastReason, null,
                         (System.nanoTime() - started) / 1_000_000);
+                feedback = retryFeedback(lastCategory, lastReason);
+                continue;
+            } catch (AiService.GenerationFailure exception) {
+                lastCategory = exception.category();
+                lastReason = WorkflowArtifactCheckpoint.sanitizeReason(exception.getMessage());
+                recordFailure(task, file.path(), lastCategory, lastReason, null,
+                        (System.nanoTime() - started) / 1_000_000);
+                if (lastCategory.equals("BUDGET") || lastCategory.equals("QUOTA_OR_BILLING")) {
+                    throw exception;
+                }
+                if (lastCategory.equals("TRANSIENT_HTTP_503")) {
+                    maxAttempts = Math.max(maxAttempts, MAX_TRANSIENT_PROVIDER_ATTEMPTS);
+                }
                 feedback = retryFeedback(lastCategory, lastReason);
                 continue;
             } catch (IllegalStateException | TransientAiException | NonTransientAiException
@@ -558,7 +623,11 @@ public class WorkflowArtifactService {
             }
 
             recordFailure(task, file.path(), lastCategory, lastReason, generation, generation.durationMs());
-            feedback = retryFeedback(lastCategory, lastReason);
+            feedback = lastCategory.equals("TRUNCATED") && file.path().equals("frontend/src/App.tsx")
+                    ? "\nThe previous App.tsx was cut off at the output limit. Retry with compact code: one responsive screen, "
+                            + "only essential state and handlers, no comments or extra components. Keep all imports valid, "
+                            + "close every JSX block, and return the complete file.\n"
+                    : retryFeedback(lastCategory, lastReason);
             LOG.warn("Artifact generation rejected workflow={} stage={} path={} attempt={} category={}",
                     task.getWorkflowRun().getId(), task.getStage(), file.path(), attempt, lastCategory);
         }
@@ -802,9 +871,10 @@ public class WorkflowArtifactService {
         var dependencies = json.path("dependencies");
         var development = json.path("devDependencies");
         if (!dependencies.isObject() || !development.isObject()
-                || dependencies.size() != 2 || development.size() != 1
+                || dependencies.size() != 2 || development.size() != 4
                 || !dependencies.has("react") || !dependencies.has("react-dom")
-                || !development.has("vite")) {
+                || !development.has("vite") || !development.has("typescript")
+                || !development.has("@types/react") || !development.has("@types/react-dom")) {
             throw new IllegalArgumentException("package.json contains undeclared or unsupported dependencies");
         }
     }
@@ -1060,12 +1130,15 @@ public class WorkflowArtifactService {
     private void validateApiExports(Map<String, String> artifacts) {
         String api = artifacts.get("frontend/src/api.ts");
         String app = artifacts.get("frontend/src/App.tsx");
-        Set<String> exports = new HashSet<>();
-        Matcher declarations = Pattern.compile(
-                "(?m)\\bexport\\s+(?:async\\s+)?(?:function|const|let|var)\\s+([A-Za-z_$][\\w$]*)")
-                .matcher(api);
-        while (declarations.find()) {
-            exports.add(declarations.group(1));
+        Set<String> exports = new HashSet<>(frontendApiExports(api));
+        Matcher namespace = Pattern.compile("(?m)import\\s+\\*\\s+as\\s+([A-Za-z_$][\\w$]*)\\s+from\\s*['\"]\\./api['\"]")
+                .matcher(app);
+        if (namespace.find()) {
+            if (exports.isEmpty()) {
+                throw new FrontendValidationException("frontend/src/App.tsx",
+                        "App.tsx imports ./api but the API client exports no project operations");
+            }
+            return;
         }
         Matcher imports = Pattern.compile("(?s)import\\s*\\{([^}]+)}\\s*from\\s*['\"]\\./api['\"]")
                 .matcher(app);
@@ -1080,6 +1153,18 @@ public class WorkflowArtifactService {
                         "App.tsx imports " + name + " which is not exported by api.ts");
             }
         }
+    }
+
+    private List<String> frontendApiExports(String api) {
+        if (api == null || api.isBlank()) return List.of();
+        Set<String> exports = new java.util.LinkedHashSet<>();
+        Matcher declarations = Pattern.compile(
+                "(?m)\\bexport\\s+(?:async\\s+)?(?:function|const|let|var)\\s+([A-Za-z_$][\\w$]*)")
+                .matcher(api);
+        while (declarations.find()) {
+            exports.add(declarations.group(1));
+        }
+        return List.copyOf(exports);
     }
 
     private void validateLocalImports(String path, String content) {

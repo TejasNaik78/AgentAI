@@ -58,13 +58,19 @@ export default function Login() {
 
       navigate("/dashboard");
     } catch (error: any) {
-      const message =
-        error?.response?.data?.message ||
-        (error?.response?.status === 401
-          ? "Unable to sign in. Please check your credentials."
-          : error?.request && !error?.response
-            ? "Unable to reach the Solaraith server. Check that the backend is running and try again."
-            : "Unable to sign in right now. Please try again.");
+      const response = error?.response;
+      const data = response?.data;
+      const validationErrors = data?.validationErrors as Record<string, string> | undefined;
+      const validationMessage = validationErrors ? Object.values(validationErrors)[0] : undefined;
+      const serverMessage = typeof data === "string" ? data : data?.message;
+      const message = response?.status === 401
+        ? "Invalid email or password. Check your credentials and try again."
+        : validationMessage || serverMessage
+          || (response?.status
+            ? `Sign-in request failed (HTTP ${response.status}). Check the backend log for details.`
+            : error?.request
+              ? "Unable to reach the Solaraith server. Check that the backend is running and try again."
+              : error?.message || "Unable to sign in right now. Please try again.");
 
       setServerError(message);
     } finally {

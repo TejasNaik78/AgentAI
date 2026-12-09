@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Code2, Eye, File, Folder, FolderOpen, X } from "lucide-react";
 import {
   downloadWorkflowArtifacts,
@@ -33,20 +33,47 @@ function buildFileTree(files: WorkflowArtifact[]): FileNode[] {
   return root;
 }
 
-function moduleDataUrl(source: string) {
-  return `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`;
+async function sharedOptimizedReactUrl(origin: string) {
+  const dependencyFiles = ["react_jsx-runtime.js", "react-dom_client.js"];
+  const sharedUrls = await Promise.all(dependencyFiles.map(async file => {
+    const response = await fetch(`${origin}/node_modules/.vite/deps/${file}`);
+    if (!response.ok) throw new Error(`Vite could not load its optimized ${file} dependency (HTTP ${response.status}). Restart the frontend dev server and reload the preview.`);
+    const source = await response.text();
+    const reactImport = source.match(/["']([^"']*\/node_modules\/.vite\/deps\/react\.js\?v=[^"']+)["']/);
+    if (!reactImport) throw new Error(`Vite's optimized ${file} does not expose its shared React dependency URL.`);
+    return new URL(reactImport[1], origin).href;
+  }));
+  if (sharedUrls[0] !== sharedUrls[1]) {
+    throw new Error("Vite resolved separate React instances for JSX and React DOM. Restart the frontend dev server to rebuild its dependency cache.");
+  }
+  return sharedUrls[0];
 }
 
 async function makeReactPreview(files: WorkflowArtifact[]) {
   const app = files.find(file => file.path === "frontend/src/App.tsx")?.content;
   const api = files.find(file => file.path === "frontend/src/api.ts")?.content;
+  const main = files.find(file => file.path === "frontend/src/main.tsx")?.content;
+  const index = files.find(file => file.path === "frontend/index.html")?.content;
   const css = files.find(file => file.path === "frontend/src/styles.css")?.content ?? "";
-  if (!app || !api) return "";
+  if (!app || !api || !main || !index) throw new Error("React preview needs the generated App.tsx, api.ts, main.tsx, and index.html files.");
+  const indexDocument = new DOMParser().parseFromString(index, "text/html");
+  if (!indexDocument.getElementById("root")) throw new Error("Generated frontend index.html is missing the #root mount element.");
+
+  const baseMatch = api.match(/\b(?:export\s+)?const\s+API_BASE_URL\s*=\s*["']([^"']+)["']/);
+  if (!baseMatch) throw new Error("Generated frontend API client does not declare API_BASE_URL.");
+  let apiBase: URL;
+  try { apiBase = new URL(baseMatch[1]); }
+  catch { throw new Error("Generated API_BASE_URL is not a valid absolute URL."); }
+  const supportedHost = apiBase.hostname === "localhost" || apiBase.hostname === "127.0.0.1";
+  const port = apiBase.port === "8080" ? 8080 : apiBase.port === "8081" ? 8081 : undefined;
+  if (!supportedHost || !port || apiBase.protocol !== "http:" || apiBase.search || apiBase.hash) {
+    throw new Error("Live preview can connect only to a generated backend on localhost or 127.0.0.1 port 8080 or 8081. The generated backend must be started separately.");
+  }
   const ts = await import("typescript");
 
   const options = {
     compilerOptions: {
-      jsx: ts.JsxEmit.ReactJSX,
+      jsx: ts.JsxEmit.React,
       module: ts.ModuleKind.ESNext,
       target: ts.ScriptTarget.ES2022,
     },
@@ -55,55 +82,84 @@ async function makeReactPreview(files: WorkflowArtifact[]) {
   };
   const compiledApp = ts.transpileModule(app, options);
   const compiledApi = ts.transpileModule(api, { ...options, fileName: "api.ts" });
-  const diagnostics = [...(compiledApp.diagnostics ?? []), ...(compiledApi.diagnostics ?? [])]
+  const compiledMain = ts.transpileModule(main, { ...options, fileName: "main.tsx" });
+  const diagnostics = [...(compiledApp.diagnostics ?? []), ...(compiledApi.diagnostics ?? []), ...(compiledMain.diagnostics ?? [])]
     .filter(item => item.category === ts.DiagnosticCategory.Error);
   if (diagnostics.length) {
     const message = ts.flattenDiagnosticMessageText(diagnostics[0].messageText, " ");
     throw new Error(`Could not prepare the generated React preview: ${message}`);
   }
 
-  const apiUrl = moduleDataUrl(compiledApi.outputText);
-  // Generated App files are contract-validated and may import React and ./api only.
-  const appModule = compiledApp.outputText.replace(/(["'])\.\/api\1/g, JSON.stringify(apiUrl));
-  const appUrl = moduleDataUrl(appModule);
+  const previewApiBase = `${window.location.origin}/__solaraith_preview_api/${port}${apiBase.pathname.replace(/\/$/, "")}`;
+  const previewApi = compiledApi.outputText.replace(
+    /((?:export\s+)?const\s+API_BASE_URL\s*=\s*)["'][^"']+["']/, `$1${JSON.stringify(previewApiBase)}`,
+  );
   const origin = window.location.origin;
-  const importMap = JSON.stringify({ imports: {
-    react: `${origin}/node_modules/.vite/deps/react.js`,
-    "react/jsx-runtime": `${origin}/node_modules/.vite/deps/react_jsx-runtime.js`,
-    "react-dom/client": `${origin}/node_modules/.vite/deps/react-dom_client.js`,
-    "solaraith-generated-app": appUrl,
-  } });
+  const optimizedReactUrl = await sharedOptimizedReactUrl(origin);
+  const sharedReactQuery = new URL(optimizedReactUrl).search;
+  const optimizedReact = `${origin}/node_modules/.vite/deps/react.js${sharedReactQuery}`;
+  const optimizedReactDom = `${origin}/node_modules/.vite/deps/react-dom_client.js${sharedReactQuery}`;
+  const apiExports = [...previewApi.matchAll(/\bexport\s+(?:async\s+)?(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/g)]
+    .map(match => match[1]);
+  if (!apiExports.length) throw new Error("Generated API client has no exported operations to preview.");
+  const apiSource = previewApi.replace(/\bexport\s+(?=(?:async\s+)?(?:function|const|let|var)\b)/g, "");
+  const appSource = compiledApp.outputText
+    .replace(/import\s+\*\s+as\s+api\s+from\s+["']\.\/api["'];?\s*/g, "const api = generatedApi;\n")
+    .replace(/import\s*\{([^}]+)\}\s*from\s*["']\.\/api["'];?\s*/g,
+      (_match, bindings: string) => `const { ${bindings} } = generatedApi;\n`)
+    .replace(/import\s*\{([^}]+)\}\s*from\s*["']react["'];?\s*/g,
+      (_match, bindings: string) => `const { ${bindings.replace(/\s+as\s+/g, ": ")} } = React;\n`)
+    .replace(/import\s+(?:React\s*,\s*)?\*\s+as\s+React\s+from\s*["']react["'];?\s*/g, "")
+    .replace(/import\s+React\s+from\s*["']react["'];?\s*/g, "")
+    .replace(/\bexport\s+default\s+function\s+App\b/, "function App");
+  const mainSource = compiledMain.outputText
+    .replace(/import\s*\{([^}]+)\}\s*from\s*["']react-dom\/client["'];?\s*/g,
+      (_match, bindings: string) => `const { ${bindings.replace(/\s+as\s+/g, ": ")} } = ReactDOMClient;\n`)
+    .replace(/import\s+App\s+from\s*["']\.\/App["'];?\s*/g, "")
+    .replace(/import\s+["']\.\/styles\.css["'];?\s*/g, "")
+    .replace(/import\s+React\s+from\s*["']react["'];?\s*/g, "");
+  const entryModule = `import React from ${JSON.stringify(optimizedReact)};\n` +
+    `import ReactDOMClient from ${JSON.stringify(optimizedReactDom)};\n` +
+    apiSource + `\nconst generatedApi = { ${apiExports.join(", ")} };\n` +
+    appSource + `\n` + mainSource;
   const safeCss = `data:text/css;charset=utf-8,${encodeURIComponent(css)}`;
   const csp = [
     "default-src 'none'",
-    `script-src 'unsafe-inline' data: ${origin}`,
-    "style-src data:",
+    `script-src 'unsafe-inline' ${origin}/node_modules/.vite/deps/`,
+    "style-src 'unsafe-inline' data:",
     "img-src data: blob:",
     "font-src data:",
-    "connect-src http://localhost:8080 http://localhost:8081 http://127.0.0.1:8080 http://127.0.0.1:8081",
+    `connect-src ${origin}/__solaraith_preview_api/8080 ${origin}/__solaraith_preview_api/8081`,
     "form-action 'none'",
     "base-uri 'none'",
     "object-src 'none'",
     "frame-src 'none'",
   ].join("; ");
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${safeCss}"><script type="importmap">${importMap}</script></head><body><div id="root"></div><script type="module">import React from "react"; import { createRoot } from "react-dom/client"; import App from "solaraith-generated-app"; createRoot(document.getElementById("root")).render(React.createElement(App));</script></body></html>`;
+  const diagnosticsScript = `<script>
+    const reportPreviewError = (message) => { const raw = String(message); const safe = raw.includes("data:text/javascript") ? "The browser blocked a generated JavaScript module. Reload Solaraith and reopen the preview." : raw.slice(0, 500); parent.postMessage({ type: "solaraith-preview-error", message: safe }, "*"); };
+    addEventListener("error", event => reportPreviewError(event.message || "Generated app runtime error"));
+    addEventListener("unhandledrejection", event => reportPreviewError(event.reason?.message || event.reason || "Generated app rejected a promise"));
+  </script>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${safeCss}">${diagnosticsScript}</head><body><div id="root"></div><script type="module">${entryModule}</script></body></html>`;
 }
 
 function safeHtmlPreview(html: string) {
   const parsed = new DOMParser().parseFromString(html, "text/html");
-  parsed.querySelectorAll("script, iframe, object, embed, base, form").forEach(element => element.remove());
+  parsed.querySelectorAll("script[src], iframe, object, embed, base").forEach(element => element.remove());
   parsed.querySelectorAll("*").forEach(element => {
-    for (const attribute of [...element.attributes]) {
-      if (/^on/i.test(attribute.name) || ((attribute.name === "href" || attribute.name === "src")
-        && !/^(#|data:image\/|\/)/i.test(attribute.value))) {
-        element.removeAttribute(attribute.name);
+    for (const name of element.getAttributeNames()) {
+      const value = element.getAttribute(name) ?? "";
+      if (/^on/i.test(name) || ((name === "href" || name === "src")
+        && !/^(#|data:image\/|\/)/i.test(value))) {
+        element.removeAttribute(name);
       }
     }
   });
   const styles = [...parsed.querySelectorAll("style")].map(style => style.textContent ?? "").join("\n");
   const body = parsed.body.innerHTML;
-  const csp = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${styles}</style>${body}`;
+  const csp = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline' data:; script-src 'unsafe-inline' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'";
+  const diagnosticsScript = `<script>const reportPreviewError=m=>parent.postMessage({type:"solaraith-preview-error",message:String(m).slice(0,1000)},"*");addEventListener("error",e=>reportPreviewError(e.message||"HTML preview runtime error"));addEventListener("unhandledrejection",e=>reportPreviewError(e.reason?.message||e.reason||"HTML preview rejected a promise"));</script>`;
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${styles}</style>${diagnosticsScript}${body}`;
 }
 
 function Tree({ nodes, depth, selectedPath, onSelect, expanded, toggle }: {
@@ -143,8 +199,12 @@ export default function WorkflowArtifacts({
   const [previewMode, setPreviewMode] = useState<"source" | "app">("source");
   const [livePreview, setLivePreview] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewReloadKey, setPreviewReloadKey] = useState(0);
+  const [previewRuntimeError, setPreviewRuntimeError] = useState("");
+  const previewFrame = useRef<HTMLIFrameElement>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const matchingFile = files?.find(file => file.path === selectedPath) ?? files?.[0];
+  const htmlFile = files?.find(file => file.path === "frontend/index.html") ?? files?.find(file => file.path.toLowerCase().endsWith(".html"));
   const fileTree = useMemo(() => buildFileTree(files ?? []), [files]);
 
   useEffect(() => {
@@ -153,6 +213,8 @@ export default function WorkflowArtifacts({
     const hasApp = files.some(file => file.path === "frontend/src/App.tsx")
       && files.some(file => file.path === "frontend/src/api.ts");
     if (!hasApp) { setPreviewLoading(false); return; }
+    setPreviewRuntimeError("");
+    setLivePreview("");
     setPreviewLoading(true);
     void makeReactPreview(files).then(result => {
       if (current) setLivePreview(result);
@@ -162,7 +224,7 @@ export default function WorkflowArtifacts({
       if (current) setPreviewLoading(false);
     });
     return () => { current = false; };
-  }, [files, previewMode, workspaceOpen]);
+  }, [files, previewMode, previewReloadKey, workspaceOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -205,10 +267,19 @@ export default function WorkflowArtifacts({
     });
   }
 
-  const htmlFile = matchingFile?.path.endsWith(".html") ? matchingFile : undefined;
   const hasReactApp = !!files?.some(file => file.path === "frontend/src/App.tsx")
     && !!files?.some(file => file.path === "frontend/src/api.ts");
   const appPreviewAvailable = hasReactApp || !!htmlFile;
+
+  useEffect(() => {
+    if (!workspaceOpen) return;
+    const receivePreviewError = (event: MessageEvent) => {
+      if (event.source !== previewFrame.current?.contentWindow || event.data?.type !== "solaraith-preview-error") return;
+      setPreviewRuntimeError(String(event.data.message || "Generated preview failed at runtime."));
+    };
+    window.addEventListener("message", receivePreviewError);
+    return () => window.removeEventListener("message", receivePreviewError);
+  }, [workspaceOpen]);
 
   return (
     <>
@@ -264,6 +335,8 @@ export default function WorkflowArtifacts({
                 <button type="button" onClick={() => setPreviewMode("app")} disabled={!appPreviewAvailable}
                   aria-pressed={previewMode === "app"} title={!appPreviewAvailable ? "Preview requires generated frontend files" : undefined}
                   className={`inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${previewMode === "app" ? "bg-indigo-500/15 text-indigo-300" : "hover:bg-[var(--surface-hover)]"}`}><Eye size={14} /> App preview</button>
+                {previewMode === "app" && <button type="button" onClick={() => { setPreviewRuntimeError(""); setLivePreview(""); setPreviewReloadKey(key => key + 1); }}
+                  className="rounded-md px-2 py-1.5 text-xs hover:bg-[var(--surface-hover)]">Reload preview</button>}
               </div>
             </div>
             {previewMode === "source" && matchingFile && <pre className="min-h-0 flex-1 overflow-auto p-4 text-xs leading-5">{matchingFile.content}</pre>}
@@ -271,11 +344,16 @@ export default function WorkflowArtifacts({
             {previewMode === "app" && previewLoading && <div className="m-auto p-6 text-sm text-[var(--muted-foreground)]">Preparing the isolated application preview…</div>}
             {previewMode === "app" && livePreview && !livePreview.startsWith("<!doctype") && <div role="alert" className="m-6 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">{livePreview}</div>}
             {previewMode === "app" && livePreview.startsWith("<!doctype") && <>
-              <p className="border-b border-[var(--border)] px-3 py-2 text-xs text-[var(--muted-foreground)]">Runs generated frontend code in a sandboxed frame. It cannot access the dashboard or its storage; network requests are limited to the local backend.</p>
-              <iframe title="Sandboxed generated application preview" sandbox="allow-scripts" srcDoc={livePreview}
+              <p className="border-b border-[var(--border)] px-3 py-2 text-xs text-[var(--muted-foreground)]">Sandboxed frontend preview. Solaraith does not start the generated backend; run it separately on its configured local API port (8080 or 8081). API requests pass through the local Vite proxy. Dashboard credentials and storage are not shared with this frame.</p>
+              {previewRuntimeError && <p role="alert" className="border-b border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">Preview runtime error: {previewRuntimeError}</p>}
+              <iframe ref={previewFrame} title="Sandboxed generated application preview" sandbox="allow-scripts" srcDoc={livePreview} key={previewReloadKey}
                 className="min-h-0 flex-1 bg-white" referrerPolicy="no-referrer" />
             </>}
-            {previewMode === "app" && !livePreview && htmlFile && <iframe title="Sandboxed generated HTML preview" sandbox="allow-scripts" srcDoc={safeHtmlPreview(htmlFile.content)} className="min-h-0 flex-1 bg-white" referrerPolicy="no-referrer" />}
+            {previewMode === "app" && !livePreview && htmlFile && <>
+              <p className="border-b border-[var(--border)] px-3 py-2 text-xs text-[var(--muted-foreground)]">HTML is shown in an isolated sandbox. Inline interactions are enabled; outbound network requests and external resources are blocked.</p>
+              {previewRuntimeError && <p role="alert" className="border-b border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">Preview runtime error: {previewRuntimeError}</p>}
+              <iframe ref={previewFrame} title="Sandboxed generated HTML preview" sandbox="allow-scripts" srcDoc={safeHtmlPreview(htmlFile.content)} key={previewReloadKey} className="min-h-0 flex-1 bg-white" referrerPolicy="no-referrer" />
+            </>}
             {previewMode === "app" && !livePreview && !htmlFile && <div className="m-auto p-6 text-sm text-[var(--muted-foreground)]">No supported web application files are available for live preview yet.</div>}
           </main>
         </div>

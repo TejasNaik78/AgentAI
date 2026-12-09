@@ -43,8 +43,27 @@ app:
       # Gemini is the workflow default. Local Ollama is available only when
       # explicitly selected in the environment; a failed Gemini call never falls back.
       provider: ${APP_GENERATION_DEFAULT_PROVIDER:openai-compatible}
+    capabilities:
+      requirements:
+        max-output: ${APP_GENERATION_REQUIREMENTS_MAX_OUTPUT:65536}
+      architecture:
+        max-output: ${APP_GENERATION_ARCHITECTURE_MAX_OUTPUT:65536}
+      frontend:
+        max-output: ${APP_GENERATION_FRONTEND_PLAN_MAX_OUTPUT:512}
+        artifact-max-output: ${APP_GENERATION_FRONTEND_ARTIFACT_MAX_OUTPUT:512}
+        artifact-retry-max-output: ${APP_GENERATION_FRONTEND_RETRY_MAX_OUTPUT:512}
+      backend:
+        max-output: ${APP_GENERATION_BACKEND_MAX_OUTPUT:65536}
+      database:
+        max-output: ${APP_GENERATION_DATABASE_MAX_OUTPUT:65536}
+      testing:
+        max-output: ${APP_GENERATION_TESTING_MAX_OUTPUT:65536}
+      code-review:
+        max-output: ${APP_GENERATION_CODE_REVIEW_MAX_OUTPUT:65536}
+      devops:
+        max-output: ${APP_GENERATION_DEVOPS_MAX_OUTPUT:65536}
     # Optional app.generation.default and app.generation.capabilities.<capability> keys:
-    # provider, model, context, max-output, temperature, timeout (for example 45s).
+    # provider, model, context, max-output, artifact-max-output, temperature, timeout (for example 45s).
     # Capabilities: requirements, architecture, route-inventory, endpoint-metadata,
     # frontend, website, backend, database, testing, code-review, devops.
     website:

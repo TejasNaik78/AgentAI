@@ -121,6 +121,25 @@ public class AiService {
                 ? inference(capability, true, true) : inference(capability, true);
     }
 
+    Inference artifactInference(GenerationCapability capability, String path, boolean retryAfterTruncation) {
+        Inference base = artifactInference(capability, path);
+        if (!retryAfterTruncation) return base;
+        String configured = setting(capability, "artifact-retry-max-output", null);
+        if (configured == null || configured.isBlank()) return base;
+        try {
+            int retryOutput = Integer.parseInt(configured);
+            int ceiling = OpenAiCompatibleGenerationProvider.ID.equals(base.provider()) ? 65_536 : 16_384;
+            if (retryOutput < base.maxOutput() || retryOutput > ceiling) {
+                throw new IllegalArgumentException();
+            }
+            return new Inference(base.model(), base.context(), retryOutput, base.temperature(), base.timeout(),
+                    base.provider());
+        } catch (IllegalArgumentException exception) {
+            throw new GenerationFailure(base.provider(), "CONFIGURATION",
+                    "Invalid bounded retry output limit for " + capability + ".");
+        }
+    }
+
     private Inference inference(GenerationCapability capability, boolean artifact, boolean contract) {
         String provider = setting(capability, "provider", "ollama");
         boolean external = OpenAiCompatibleGenerationProvider.ID.equals(provider);
@@ -136,7 +155,9 @@ public class AiService {
             throw new GenerationFailure(provider, "CONFIGURATION", "Remote model name contains credential material.");
         }
         String context = setting(capability, "context", artifact || external ? (contract ? "12288" : "8192") : null);
-        String output = setting(capability, "max-output", artifact || external ? (contract ? "4096" : "2600") : null);
+        String output = artifact
+                ? setting(capability, "artifact-max-output", external ? "65536" : null)
+                : setting(capability, "max-output", external ? "65536" : null);
         String temperature = setting(capability, "temperature", artifact && !external ? "0.2" : null);
         try {
             Duration timeout = DurationStyle.detectAndParse(setting(capability, "timeout", artifact ? "90s" : "300s"));
@@ -166,14 +187,32 @@ public class AiService {
     }
 
     public ArtifactResult generateArtifact(String prompt, Map<String, Object> schema, String path,
+            boolean retryAfterTruncation) {
+        GenerationCapability capability = ApplicationContractFormat.PATH.equals(path)
+                ? GenerationCapability.ENDPOINT_METADATA : GenerationCapability.forArtifact(path);
+        return generateArtifact(prompt, schema, path, capability, retryAfterTruncation);
+    }
+
+    public ArtifactResult generateArtifact(String prompt, Map<String, Object> schema, String path,
             GenerationCapability capability) {
-        return generateResponse(prompt, schema, path, capability, true);
+        return generateResponse(prompt, schema, path, capability, true, false);
+    }
+
+    private ArtifactResult generateArtifact(String prompt, Map<String, Object> schema, String path,
+            GenerationCapability capability, boolean retryAfterTruncation) {
+        return generateResponse(prompt, schema, path, capability, true, retryAfterTruncation);
     }
 
     private ArtifactResult generateResponse(String prompt, Map<String, Object> schema, String path,
             GenerationCapability capability, boolean artifact) {
+        return generateResponse(prompt, schema, path, capability, artifact, false);
+    }
+
+    private ArtifactResult generateResponse(String prompt, Map<String, Object> schema, String path,
+            GenerationCapability capability, boolean artifact, boolean retryAfterTruncation) {
         validatePrompt(prompt);
-        Inference inference = artifact ? artifactInference(capability, path) : inference(capability, false);
+        Inference inference = artifact ? artifactInference(capability, path, retryAfterTruncation)
+                : inference(capability, false);
         GenerationProvider provider = inference.provider().equals("ollama") ? ollama : remote;
         if (provider == null || !inference.provider().equals(provider.id())) {
             throw new GenerationFailure(inference.provider(), "DISABLED", "Selected generation provider is unavailable.");

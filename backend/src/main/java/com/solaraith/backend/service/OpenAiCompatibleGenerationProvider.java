@@ -149,10 +149,13 @@ final class OpenAiCompatibleGenerationProvider implements GenerationProvider {
             } catch (IOException failure) {
                 throw failure("PROTOCOL", "Remote provider returned an unreadable response.", status);
             }
-            if ((decoded.promptTokens() != null && decoded.promptTokens() > options.context())
-                    || (decoded.completionTokens() != null && decoded.completionTokens() > options.maxOutput())) {
-                limits.block();
-                throw failure("BUDGET", "Provider reported usage above the configured request limits.");
+            if (decoded.promptTokens() != null && decoded.promptTokens() > options.context()) {
+                throw failure("BUDGET", "Provider reported input usage " + decoded.promptTokens()
+                        + " tokens above the configured context limit of " + options.context() + ".", status);
+            }
+            if (decoded.completionTokens() != null && decoded.completionTokens() > options.maxOutput()) {
+                throw failure("BUDGET", "Provider reported output usage " + decoded.completionTokens()
+                        + " tokens above the configured output limit of " + options.maxOutput() + ".", status);
             }
             limits.successfulResponse();
             return decoded;

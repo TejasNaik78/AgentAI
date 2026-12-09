@@ -200,35 +200,26 @@ public class CodeReviewAgentService {
             String sourceEvidence
     ) {
         return """
-                Review persisted agent summaries and the actual saved source excerpts below. The excerpts are partial; do not claim to have reviewed files not shown. Do not modify source code.
-                Keep this handoff under 250 words. Report concrete defects, inconsistencies, security risks, and missing decisions with path and evidence. Do not invent facts.
-                Use these sections: Summary; Findings (severity and evidence); Actions; Open questions; Readiness.
-
-                Supplied project description:
+                Review only the saved source excerpts below; they are partial.
+                Do not modify code or claim to have reviewed unseen files. In
+                at most 100 words report concrete issues with path/evidence,
+                or state that no issue was found in the inspected excerpts.
+                Do not invent facts or claim code was executed.
+                Requirements:
                 %s
-
-                Requirement Agent output:
+                Architecture:
                 %s
-
-                Architecture Agent output:
+                UI:
                 %s
-
-                Frontend Agent output:
+                Backend:
                 %s
-
-                Backend Agent output:
+                Database:
                 %s
-
-                Database Agent output:
+                Test plan:
                 %s
-
-                Testing Agent output:
-                %s
-
-                Persisted generated source excerpts:
+                Inspected source excerpts:
                 %s
                 """.formatted(
-                        description,
                         requirements,
                         architecture,
                         frontend,

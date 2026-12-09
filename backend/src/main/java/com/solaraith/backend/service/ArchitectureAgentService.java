@@ -134,47 +134,18 @@ public class ArchitectureAgentService {
 
     private String buildPrompt(String description, String requirements) {
         return """
-                Produce a structured software architecture proposal for the
-                supplied project context and requirement analysis. Derive
-                recommendations from the supplied information only. Clearly
-                distinguish supplied facts from recommendations, state
-                assumptions explicitly, and identify architecture trade-offs.
-                Keep the proposal concise (maximum 500 words). Prefer one simple
-                Spring Boot application and PostgreSQL; avoid extra services,
-                layers, or technologies unless a requirement needs them.
-                Do not invent project-specific requirements.
-
-                Start the proposal with two plain standalone lines in this form,
-                using different values when the project requires them:
+                Propose a simple architecture in at most 160 words. Preserve
+                this project's supported stack: React/Vite frontend and one
+                Spring Boot REST API with PostgreSQL. Do not add services or
+                technologies unless a stated feature requires them. Use only
+                explicit requirements; label assumptions. Include a short
+                component/data-flow summary, key routes and persistence needs.
+                Start with these two standalone lines:
                 API base path: /api
                 Backend origin: http://localhost:8080
-                List endpoint routes relative to the base path. Keep the Spring
-                server context path equal to the API base path. For each protected
-                route, state the HTTP authentication transport. Describe sign-in
-                credentials separately from how later requests are authenticated.
-
-                Use exactly these sections:
-                1. System Architecture / Overall Design
-                2. Major Components
-                3. Component Responsibilities
-                4. Frontend Architecture
-                5. Backend Architecture
-                6. Database / Data Layer Architecture
-                7. API / Integration Boundaries
-                8. Authentication / Authorization Approach
-                9. Data Flow
-                10. Deployment / Runtime Considerations
-                11. Technology Choices and Rationale
-                12. Architecture Risks / Trade-offs
-                13. Assumptions / Open Questions
-                14. Application Directory Structure
-                15. Implementation Plan
-                16. API Base Path
-
-                Supplied project context:
+                Project idea:
                 %s
-
-                Requirement Agent output:
+                Essential requirements:
                 %s
                 """.formatted(description, requirements);
     }
